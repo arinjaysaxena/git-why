@@ -189,3 +189,27 @@ func (g *Graph) Counts() map[Kind]int {
 	}
 	return c
 }
+
+// Subgraph returns a new graph holding the nodes for which keep returns true,
+// in their original order and with their original IDs, so citations made
+// against the full graph stay valid. Edges survive when both ends do;
+// unresolved references carry over unchanged.
+func (g *Graph) Subgraph(keep func(*Node) bool) *Graph {
+	out := NewGraph()
+	for _, n := range g.Nodes {
+		if !keep(n) {
+			continue
+		}
+		cp := *n
+		out.Nodes = append(out.Nodes, &cp)
+		out.byID[cp.ID] = &cp
+		out.seq[cp.Kind]++
+	}
+	for _, e := range g.Edges {
+		if out.byID[e.From] != nil && out.byID[e.To] != nil {
+			out.Edges = append(out.Edges, e)
+		}
+	}
+	out.Unresolved = append([]Ref(nil), g.Unresolved...)
+	return out
+}
