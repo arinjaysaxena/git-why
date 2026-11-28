@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -123,7 +124,7 @@ func (c *Cache) Put(key string, e Entry) error {
 		_ = os.Remove(tmp.Name())
 		return fmt.Errorf("cache: write entry: %w", err)
 	}
-	if err := os.Rename(tmp.Name(), p); err != nil {
+	if err := renameReplace(tmp.Name(), p); err != nil {
 		_ = os.Remove(tmp.Name())
 		return fmt.Errorf("cache: %w", err)
 	}
@@ -233,4 +234,21 @@ func scope(key string) string {
 		parts = parts[:3]
 	}
 	return strings.Join(parts, "/")
+}
+
+// renameReplace moves src over dst. On Windows a rename onto a file that a
+// concurrent reader or writer has open fails transiently with "access denied",
+// so the rename is retried briefly before giving up.
+func renameReplace(src, dst string) error {
+	var err error
+	for attempt := 0; attempt < 50; attempt++ {
+		if err = os.Rename(src, dst); err == nil {
+			return nil
+		}
+		if runtime.GOOS != "windows" {
+			return err
+		}
+		time.Sleep(time.Duration(attempt+1) * time.Millisecond)
+	}
+	return err
 }
