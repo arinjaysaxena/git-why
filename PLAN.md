@@ -36,7 +36,7 @@ Rules for v1:
 
 ## Milestone 6: output + narration (2026-12-02)
 - [x] `--raw` terminal timeline and `--json` (schemaVersion 1, `docs/json.md`); golden tests
-- [ ] OpenAI-compatible streaming client (Ollama default), prompt with evidence IDs
+- [x] OpenAI-compatible streaming client (Ollama default), prompt with evidence IDs
 - [ ] Citation checker that drops or flags uncited sentences; no-model fallback to `--raw`
 
 ## Milestone 7: parity + packaging (2026-12-03)
