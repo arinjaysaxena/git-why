@@ -35,7 +35,7 @@ Rules for v1:
 - [x] Relevance ranking and pruning; `--explain`
 
 ## Milestone 6: output + narration (2026-12-02)
-- [ ] `--raw` terminal timeline and `--json` (schemaVersion 1, `docs/json.md`); golden tests
+- [x] `--raw` terminal timeline and `--json` (schemaVersion 1, `docs/json.md`); golden tests
 - [ ] OpenAI-compatible streaming client (Ollama default), prompt with evidence IDs
 - [ ] Citation checker that drops or flags uncited sentences; no-model fallback to `--raw`
 

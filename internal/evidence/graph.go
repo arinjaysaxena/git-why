@@ -1,6 +1,7 @@
 package evidence
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -42,7 +43,7 @@ type Node struct {
 	Title  string    `json:"title,omitempty"`
 	Body   string    `json:"body,omitempty"`
 	Author string    `json:"author,omitempty"`
-	Time   time.Time `json:"time,omitzero"`
+	Time   time.Time `json:"-"`
 	URL    string    `json:"url,omitempty"`
 
 	// SHA is the full commit hash (commits).
@@ -75,6 +76,21 @@ type Node struct {
 	LineOverlap float64 `json:"lineOverlap,omitempty"`
 	// Maintainer is true when the author is known to be a repository maintainer.
 	Maintainer bool `json:"maintainer,omitempty"`
+}
+
+// MarshalJSON omits a zero time on every supported Go version (the omitzero
+// tag only exists from Go 1.24, and CI also builds with older toolchains).
+func (n Node) MarshalJSON() ([]byte, error) {
+	type plain Node
+	out := struct {
+		plain
+		Time *time.Time `json:"time,omitempty"`
+	}{plain: plain(n)}
+	if !n.Time.IsZero() {
+		t := n.Time.UTC()
+		out.Time = &t
+	}
+	return json.Marshal(out)
 }
 
 // Edge is a directed, typed link between two node IDs.

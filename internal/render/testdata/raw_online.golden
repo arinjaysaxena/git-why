@@ -1,0 +1,17 @@
+internal/retry/backoff.go:4   maxAttempts := 3
+Decision history (2 commits · 2 PRs · 1 issue · 1 review comment)
+
+2024-01-03  C1   SHAB....  "Cap retries to avoid thundering herd (#812)"  (@Maya Roy)
+            Fixes #799
+            PR1 PR #812 "Cap retries" (@maya, merged 2024-01-03)
+              Unbounded retries amplified load during the outage in #799.
+              I1 Issue #799 "Retry storms during the March 9 outage" (@ops, closed)
+                The auth service fell over.
+              R1 Review @dev-lee on internal/retry/backoff.go:4: "3 is arbitrary but matches the load balancer's 10s timeout window"
+
+2024-01-02  C2   SHAA....  "Add exponential backoff (#640)"  (@Sam Lee, introduced here)
+            Retry with jitter.
+            PR2 PR #640 "Add exponential backoff" (@sam, merged 2024-01-02)
+              Retry with jitter.
+
+Sources: SHAB.... SHAA.... · PR #812 #640 · issue #799

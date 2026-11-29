@@ -1,0 +1,11 @@
+internal/retry/backoff.go:4   maxAttempts := 3
+Decision history (2 commits · 0 PRs · 0 issues · 0 review comments)
+
+2024-01-03  C1   SHAB....  "Cap retries to avoid thundering herd (#812)"  (@Maya Roy)
+            Fixes #799
+
+2024-01-02  C2   SHAA....  "Add exponential backoff (#640)"  (@Sam Lee, introduced here)
+            Retry with jitter.
+
+Sources: SHAB.... SHAA....
+Referenced but not fetched: #640, #799, #812

@@ -1,0 +1,247 @@
+{
+  "schemaVersion": 1,
+  "target": {
+    "file": "internal/retry/backoff.go",
+    "start": 4,
+    "end": 4,
+    "rev": "HEAD",
+    "code": [
+      "\tmaxAttempts := 3"
+    ]
+  },
+  "stop": "introduced",
+  "online": true,
+  "notices": [],
+  "graph": {
+    "nodes": [
+      {
+        "id": "C1",
+        "kind": "commit",
+        "title": "Cap retries to avoid thundering herd (#812)",
+        "body": "Fixes #799",
+        "author": "Maya Roy",
+        "sha": "SHAB000000000000000000000000000000000000",
+        "added": [
+          "\tmaxAttempts := 3"
+        ],
+        "removed": [
+          "\tmaxAttempts := 10"
+        ],
+        "lineOverlap": 1,
+        "time": "2024-01-03T12:00:00Z"
+      },
+      {
+        "id": "PR1",
+        "kind": "pr",
+        "title": "Cap retries",
+        "body": "Unbounded retries amplified load during the outage in #799.",
+        "author": "maya",
+        "number": 812,
+        "merged": true,
+        "time": "2024-01-03T18:00:00Z"
+      },
+      {
+        "id": "R1",
+        "kind": "review_comment",
+        "body": "3 is arbitrary but matches the load balancer's 10s timeout window",
+        "author": "dev-lee",
+        "url": "https://example.test/812#r1",
+        "path": "internal/retry/backoff.go",
+        "line": 4,
+        "time": "2024-01-02T18:00:00Z"
+      },
+      {
+        "id": "C2",
+        "kind": "commit",
+        "title": "Add exponential backoff (#640)",
+        "body": "Retry with jitter.",
+        "author": "Sam Lee",
+        "sha": "SHAA000000000000000000000000000000000000",
+        "introduced": true,
+        "added": [
+          "\tmaxAttempts := 10"
+        ],
+        "lineOverlap": 1,
+        "time": "2024-01-02T12:00:00Z"
+      },
+      {
+        "id": "PR2",
+        "kind": "pr",
+        "title": "Add exponential backoff",
+        "body": "Retry with jitter.",
+        "author": "sam",
+        "number": 640,
+        "merged": true,
+        "time": "2024-01-02T18:00:00Z"
+      },
+      {
+        "id": "I1",
+        "kind": "issue",
+        "title": "Retry storms during the March 9 outage",
+        "body": "The auth service fell over.",
+        "author": "ops",
+        "number": 799,
+        "state": "closed",
+        "labels": [
+          "incident"
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "from": "C1",
+        "to": "PR1",
+        "type": "introduced-by"
+      },
+      {
+        "from": "R1",
+        "to": "PR1",
+        "type": "discussed-in"
+      },
+      {
+        "from": "C2",
+        "to": "PR2",
+        "type": "introduced-by"
+      },
+      {
+        "from": "PR1",
+        "to": "I1",
+        "type": "closes"
+      },
+      {
+        "from": "C1",
+        "to": "PR1",
+        "type": "mentions"
+      },
+      {
+        "from": "C1",
+        "to": "I1",
+        "type": "closes"
+      },
+      {
+        "from": "C2",
+        "to": "PR2",
+        "type": "mentions"
+      }
+    ]
+  },
+  "ranking": [
+    {
+      "id": "C2",
+      "total": 6.649,
+      "parts": [
+        {
+          "name": "overlap",
+          "value": 3
+        },
+        {
+          "name": "introduced",
+          "value": 2,
+          "note": "created these lines"
+        },
+        {
+          "name": "recency",
+          "value": 0.649
+        },
+        {
+          "name": "keywords",
+          "value": 1,
+          "note": "attempts, maxattempts"
+        }
+      ],
+      "kept": true
+    },
+    {
+      "id": "PR2",
+      "total": 6.469,
+      "parts": [
+        {
+          "name": "merged",
+          "value": 0.5
+        },
+        {
+          "name": "recency",
+          "value": 0.65
+        },
+        {
+          "name": "inherited",
+          "value": 5.319,
+          "note": "from C2"
+        }
+      ],
+      "kept": true
+    },
+    {
+      "id": "PR1",
+      "total": 4.87,
+      "parts": [
+        {
+          "name": "merged",
+          "value": 0.5
+        },
+        {
+          "name": "recency",
+          "value": 0.65
+        },
+        {
+          "name": "inherited",
+          "value": 3.72,
+          "note": "from C1"
+        }
+      ],
+      "kept": true
+    },
+    {
+      "id": "C1",
+      "total": 4.65,
+      "parts": [
+        {
+          "name": "overlap",
+          "value": 3
+        },
+        {
+          "name": "recency",
+          "value": 0.65
+        },
+        {
+          "name": "keywords",
+          "value": 1,
+          "note": "attempts, maxattempts"
+        }
+      ],
+      "kept": true
+    },
+    {
+      "id": "R1",
+      "total": 4.65,
+      "parts": [
+        {
+          "name": "base",
+          "value": 1
+        },
+        {
+          "name": "exact-anchor",
+          "value": 3,
+          "note": "on the target lines"
+        },
+        {
+          "name": "recency",
+          "value": 0.65
+        }
+      ],
+      "kept": true
+    },
+    {
+      "id": "I1",
+      "total": 3.409,
+      "parts": [
+        {
+          "name": "linked",
+          "value": 3.409,
+          "note": "from PR1 x0.7"
+        }
+      ],
+      "kept": true
+    }
+  ]
+}

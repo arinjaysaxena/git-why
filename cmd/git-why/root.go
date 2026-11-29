@@ -38,6 +38,8 @@ type options struct {
 	SinceTime time.Time
 	// Targets are the positional arguments.
 	Targets []string
+	// Err receives notices; set by the command.
+	Err io.Writer
 }
 
 // validate checks flag combinations and parses derived values.
@@ -91,6 +93,7 @@ func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 		Args:          cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.Targets = args
+			o.Err = cmd.ErrOrStderr()
 			if err := o.validate(); err != nil {
 				return err
 			}
