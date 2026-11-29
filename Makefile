@@ -2,7 +2,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 LDFLAGS := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)
 
-.PHONY: all build test lint vet fmt clean
+.PHONY: all build test e2e lint vet fmt clean
 
 all: vet lint test build
 
@@ -11,6 +11,10 @@ build:
 
 test:
 	go test -race ./...
+
+# Opt-in end-to-end tests against public repositories (network; token for forge cases).
+e2e:
+	go test -tags e2e -count=1 -timeout 15m -run E2E ./cmd/git-why
 
 vet:
 	go vet ./...

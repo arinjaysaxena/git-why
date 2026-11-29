@@ -42,7 +42,7 @@ Rules for v1:
 ## Milestone 7: parity + packaging (2026-12-03)
 - [x] Feature parity with the Node prototype; delete the Node code (repo is Go only)
 - [x] goreleaser config (linux/darwin/windows, amd64/arm64, checksums, Homebrew formula); snapshot build in CI
-- [ ] Opt-in e2e (`make e2e`) against public repositories
+- [x] Opt-in e2e (`make e2e`) against public repositories
 
 ## Milestone 8: v1 release (2026-12-04)
 - [ ] README rewrite: pitch, real example, install (`go install`, Homebrew, binaries), CLI reference, configuration, how it works
