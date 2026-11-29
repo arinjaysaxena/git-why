@@ -5,11 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/arinjaysaxena/git-why/internal/narrate"
 	"github.com/arinjaysaxena/git-why/internal/pipeline/pipelinetest"
 )
 
@@ -109,5 +113,77 @@ func TestAnalyzeBadTargetIsAUsageError(t *testing.T) {
 	var ue *usageError
 	if !errors.As(err, &ue) {
 		t.Errorf("want usageError, got %T %v", err, err)
+	}
+}
+
+// modelServer answers every chat request with the given streamed text.
+func modelServer(t *testing.T, answer string) *narrate.Config {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		payload, _ := json.Marshal(map[string]any{"choices": []map[string]any{{"delta": map[string]string{"content": answer}}}})
+		_, _ = fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", payload)
+	}))
+	t.Cleanup(srv.Close)
+	return &narrate.Config{BaseURL: srv.URL + "/v1", Model: "fake"}
+}
+
+func TestAnalyzeNarratesWithOnlyCitedSentences(t *testing.T) {
+	s := pipelinetest.NewRetry(t)
+	answer := "## Why it looks like this\nThe cap was added to stop retry storms [C1]. Everyone agrees it is sensible.\n" +
+		"## Constraints still in force\n- Nothing is claimed here [C7].\n## Tried before\nUnbounded retries came first [C2].\n"
+	out, errOut, err := runIn(t, s.Repo.Dir(), options{Targets: []string{s.Path + ":4"}, Model: modelServer(t, answer)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"The cap was added to stop retry storms [C1].", "Unbounded retries came first [C2].", "Sources: C1 ", "· C2 ", "_No cited evidence._"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	for _, banned := range []string{"Everyone agrees", "C7", "Decision history (2 commits"} {
+		if banned == "Decision history (2 commits" {
+			if !strings.Contains(out, banned) {
+				t.Errorf("header missing:\n%s", out)
+			}
+			continue
+		}
+		if strings.Contains(out, banned) {
+			t.Errorf("output must not contain %q:\n%s", banned, out)
+		}
+	}
+	if !strings.Contains(errOut, "dropped 2 sentence(s)") {
+		t.Errorf("stderr should report dropped sentences: %q", errOut)
+	}
+}
+
+func TestAnalyzeFallsBackToRawWhenNoModelAnswers(t *testing.T) {
+	s := pipelinetest.NewRetry(t)
+	dead := httptest.NewServer(http.NotFoundHandler())
+	url := dead.URL
+	dead.Close()
+	out, errOut, err := runIn(t, s.Repo.Dir(), options{Targets: []string{s.Path + ":4"}, Model: &narrate.Config{BaseURL: url + "/v1", Model: "m"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "Cap retries to avoid thundering herd") || !strings.Contains(out, "Sources:") {
+		t.Errorf("raw timeline expected:\n%s", out)
+	}
+	if !strings.Contains(errOut, "showing the raw evidence timeline") {
+		t.Errorf("fallback must be announced: %q", errOut)
+	}
+}
+
+func TestAnalyzeFallsBackToRawWhenNothingIsCited(t *testing.T) {
+	s := pipelinetest.NewRetry(t)
+	out, errOut, err := runIn(t, s.Repo.Dir(), options{Targets: []string{s.Path + ":4"}, Model: modelServer(t, "It just is. Trust me.")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "Trust me") || !strings.Contains(out, "Add exponential backoff") {
+		t.Errorf("uncited text must never be shown; raw timeline expected:\n%s", out)
+	}
+	if !strings.Contains(errOut, "cited no evidence") {
+		t.Errorf("stderr = %q", errOut)
 	}
 }

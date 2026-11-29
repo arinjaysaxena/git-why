@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/arinjaysaxena/git-why/internal/narrate"
 )
 
 // Build metadata, set with -ldflags "-X main.version=... -X main.commit=...".
@@ -40,6 +42,8 @@ type options struct {
 	Targets []string
 	// Err receives notices; set by the command.
 	Err io.Writer
+	// Model overrides the narration endpoint taken from the environment (tests).
+	Model *narrate.Config
 }
 
 // validate checks flag combinations and parses derived values.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/arinjaysaxena/git-why/internal/cache"
 	"github.com/arinjaysaxena/git-why/internal/forge"
 	"github.com/arinjaysaxena/git-why/internal/gitx"
+	"github.com/arinjaysaxena/git-why/internal/narrate"
 	"github.com/arinjaysaxena/git-why/internal/pipeline"
 	"github.com/arinjaysaxena/git-why/internal/rank"
 	"github.com/arinjaysaxena/git-why/internal/render"
@@ -79,16 +81,63 @@ func analyzeIn(ctx context.Context, cwd string, out io.Writer, o *options) error
 		return render.JSON(out, res, o.Explain)
 	default:
 		if !o.Raw {
-			notice("no narration model is configured yet; showing the raw evidence timeline")
+			done, err := narrateTo(ctx, out, res, o, notice)
+			if err != nil {
+				return err
+			}
+			if done {
+				return explainTo(out, res, o)
+			}
 		}
 		if err := render.Raw(out, res, terminalWidth()); err != nil {
 			return err
 		}
-		if o.Explain {
-			_, err = fmt.Fprintf(out, "\nRanking\n%s", rank.Explain(res.Full, res.Ranking))
-		}
-		return err
+		return explainTo(out, res, o)
 	}
+}
+
+// explainTo appends the ranking table when --explain is set.
+func explainTo(out io.Writer, res *pipeline.Result, o *options) error {
+	if !o.Explain {
+		return nil
+	}
+	_, err := fmt.Fprintf(out, "\nRanking\n%s", rank.Explain(res.Full, res.Ranking))
+	return err
+}
+
+// narrateTo asks the configured model for a write-up and prints it once every
+// sentence has been checked against the evidence. It reports false, after
+// explaining why through notice, when the caller should show the raw timeline
+// instead: nothing to narrate, no reachable model, or nothing grounded left.
+func narrateTo(ctx context.Context, out io.Writer, res *pipeline.Result, o *options, notice func(string, ...any)) (bool, error) {
+	if len(res.Graph.Nodes) == 0 {
+		return false, nil
+	}
+	cfg := narrate.ConfigFromEnv(nil)
+	if o.Model != nil {
+		cfg = *o.Model
+	}
+	ctx, cancel := context.WithTimeout(ctx, narrate.Timeout)
+	defer cancel()
+	notice("asking %s at %s to write the history (every sentence is checked against the evidence)", cfg.Model, cfg.BaseURL)
+	msgs := narrate.BuildPrompt(res.Graph, render.Location(res), res.Code)
+	answer, err := narrate.NewClient(cfg).Stream(ctx, msgs, nil)
+	if err != nil {
+		if errors.Is(err, narrate.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded) {
+			notice("no model answered (%v); showing the raw evidence timeline", err)
+			return false, nil
+		}
+		return false, err
+	}
+	checked := narrate.Check(answer, func(id string) bool { return res.Graph.Node(id) != nil }, narrate.Drop)
+	if len(checked.Dropped) > 0 {
+		notice("dropped %d sentence(s) that cited no evidence", len(checked.Dropped))
+	}
+	if checked.Kept == 0 {
+		notice("the model's answer cited no evidence; showing the raw evidence timeline")
+		return false, nil
+	}
+	return true, render.Narrated(out, res, checked.Text, checked.Cited, terminalWidth())
 }
 
 // repoPath converts a path given relative to cwd (or absolute) into a slash-separated path relative to the repository root.
