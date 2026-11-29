@@ -4,20 +4,44 @@ Ask "why is this code like this?" and get a short decision history: what the cod
 
 Give it `file:line` or a function name. It walks `git blame` to the commit, then (for GitHub remotes) the pull request, linked issues and review comments, and asks a model to write the history. Any OpenAI-compatible endpoint works; local Ollama is the default. An offline `--raw` mode prints the collected evidence with no network and no model.
 
-_Demo GIF: coming soon (recording steps below)._
+## What it looks like
 
-<!-- To record docs/demo.gif:
-  1. In a repo with a GitHub remote and some history, run: git why src/app.go:42
-  2. Record with: asciinema rec demo.cast && agg demo.cast docs/demo.gif
-  3. Keep it under 20 seconds, add docs/demo.gif and link it here. -->
+Real output (local history only, `--raw`) for `ExecuteC` in [spf13/cobra](https://github.com/spf13/cobra) at v1.8.0:
+
+```text
+$ git why command.go --fn ExecuteC --raw --no-network --depth 3
+
+command.go:1052-1137   func (c *Command) ExecuteC() (cmd *Command, err error) {
+Decision history (3 commits · 0 PRs · 0 issues · 0 review comments)
+
+2023-09-08  C1   0c72800  "Customizable error message prefix (#2023)"  (@Souma)
+
+2022-10-24  C2   10cf7be  "Check for group presence after full initialization (#1839)"  (@Marc Khouzam)
+            Fixes #1831 By moving the check for help group existence to "ExecuteC()" we no
+            longer need groups to be added before AddCommand() is called. ...
+
+2022-10-10  C3   8607918  "feat: make InitDefaultCompletionCmd public (#1467)"  (@Gustavo Bazan)
+
+Sources: 0c72800 10cf7be 8607918
+Older history exists beyond the walked commits; raise --depth to see it.
+Referenced but not fetched: #1467, #1831, #1839, #2023
+```
+
+With network access and a token, the `Referenced but not fetched` entries become pull request, issue and review-thread evidence, and a model turns the ranked evidence into three sections (*Why it looks like this*, *Constraints still in force*, *Tried before*) in which every sentence cites an evidence ID.
 
 ## Install
 
-Requires git. Build from source with Go 1.23 or newer:
+Requires git. Pick one:
 
 ```sh
+# Go 1.23 or newer
 go install github.com/arinjaysaxena/git-why/cmd/git-why@latest
+
+# Homebrew (published with each release)
+brew install arinjaysaxena/tap/git-why
 ```
+
+Or download a binary for Linux, macOS or Windows (amd64 and arm64) from the [releases page](https://github.com/arinjaysaxena/git-why/releases) and verify it against `checksums.txt`.
 
 The binary is named `git-why`, so `git why ...` works as a git subcommand once it is on your `PATH`.
 
@@ -51,17 +75,21 @@ If GitHub is unreachable, rate limited or rejects the token, git-why prints a no
 
 ## How it works
 
-1. **Blame.** `git blame --porcelain` maps the line (or function range) to commits; `git log -L` follows the lines back through earlier commits.
-2. **Provider.** For each commit, the GitHub REST API gives the pull requests that introduced it, their descriptions, issues they close or mention, and review comments and discussion (bots and empty approvals dropped, long bodies truncated).
-3. **Cache.** Results are stored on disk keyed by repository and commit sha, so repeat runs are free.
-4. **Evidence.** Everything is assembled into one evidence document. `--raw` prints it as is.
-5. **Write-up.** Otherwise the evidence goes to the model with a prompt that asks for why the code looks like this, what was tried, and which constraints still apply, citing PR and issue numbers.
+1. **Walk.** The target is resolved to a line range (symbols are located first). `git log -L` follows that range back through commits, re-anchoring across file renames and moves, and records the hunk each commit applied to those lines. The walk stops at the commit that introduced the lines, at `--depth`, or at `--since`.
+2. **Gather.** For a GitHub `origin`, each commit is mapped to its pull requests (squash and rebase merges included). One GraphQL query returns the PR body, closing issues and review threads; threads are kept only when they sit on the target file and overlap the range, allowing for `originalLine` drift. Issues named in commit messages (`#123`, `GH-123`, URLs) are fetched too. Requests run in a bounded pool behind a rate-limit-aware limiter and are cached on disk with ETag revalidation.
+3. **Rank.** Everything becomes an evidence graph of commits, PRs, issues and review comments. Nodes are scored by how much of the range their hunk touches, recency, review comments on the exact lines, identifiers shared with the code, and maintainer authorship; low scorers are pruned. `--explain` prints the scores.
+4. **Narrate.** The ranked evidence, with stable IDs (`C1`, `PR2`, `I1`, `R3`), goes to the model. Every returned sentence must cite an ID that exists; uncited sentences are dropped. If no model answers, or nothing grounded remains, git-why prints the raw timeline instead.
+
+Without a token it still works, with lower rate limits and no review threads; `--no-network` skips GitHub entirely. Each degradation is reported as a notice on stderr.
 
 ## Development
 
 ```sh
 make          # vet, lint, test (-race) and build
+make e2e      # opt-in: real public repositories (needs network; a token for the GitHub cases)
 ```
+
+Tests build their own git repositories and use `httptest` servers, so the default suite needs no network. See [docs/json.md](docs/json.md) for the `--json` schema.
 
 ## License
 

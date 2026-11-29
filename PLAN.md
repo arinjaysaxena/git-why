@@ -45,7 +45,7 @@ Rules for v1:
 - [x] Opt-in e2e (`make e2e`) against public repositories
 
 ## Milestone 8: v1 release (2026-12-04)
-- [ ] README rewrite: pitch, real example, install (`go install`, Homebrew, binaries), CLI reference, configuration, how it works
+- [x] README rewrite: pitch, real example, install (`go install`, Homebrew, binaries), CLI reference, configuration, how it works
 - [ ] CHANGELOG, tag v1.0.0, release notes
 
 ### v1 acceptance criteria
