@@ -35,6 +35,9 @@ type options struct {
 	Since     string
 	NoNetwork bool
 	Explain   bool
+	NoCache   bool
+	ModelName string
+	BaseURL   string
 
 	// SinceTime is Since parsed; zero when unset.
 	SinceTime time.Time
@@ -116,6 +119,9 @@ func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	f.IntVar(&o.Depth, "depth", defaultDepth, "maximum number of commits to walk")
 	f.StringVar(&o.Since, "since", "", "ignore history older than this date (YYYY-MM-DD)")
 	f.BoolVar(&o.NoNetwork, "no-network", false, "use local git history only")
+	f.BoolVar(&o.NoCache, "no-cache", false, "do not read or write the on-disk response cache")
+	f.StringVar(&o.ModelName, "model", "", "model name for the write-up (overrides GIT_WHY_MODEL)")
+	f.StringVar(&o.BaseURL, "base-url", "", "OpenAI-compatible base URL (overrides GIT_WHY_BASE_URL)")
 	f.BoolVar(&o.Explain, "explain", false, "show relevance scores (debugging)")
 	return cmd
 }

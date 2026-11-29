@@ -57,7 +57,7 @@ func analyzeIn(ctx context.Context, cwd string, out io.Writer, o *options) error
 
 	cfg := pipeline.Config{Git: gitx.New(top), Now: time.Now()}
 	if !o.NoNetwork {
-		f, owner, repo, why := openForge(ctx, cfg.Git, notice)
+		f, owner, repo, why := openForge(ctx, cfg.Git, !o.NoCache, notice)
 		if f != nil {
 			cfg.Forge, cfg.Owner, cfg.Repo = f, owner, repo
 		} else if why != "" {
@@ -117,6 +117,12 @@ func narrateTo(ctx context.Context, out io.Writer, res *pipeline.Result, o *opti
 	if o.Model != nil {
 		cfg = *o.Model
 	}
+	if o.ModelName != "" {
+		cfg.Model = o.ModelName
+	}
+	if o.BaseURL != "" {
+		cfg.BaseURL = o.BaseURL
+	}
 	ctx, cancel := context.WithTimeout(ctx, narrate.Timeout)
 	defer cancel()
 	notice("asking %s at %s to write the history (every sentence is checked against the evidence)", cfg.Model, cfg.BaseURL)
@@ -162,7 +168,7 @@ func repoPath(top, cwd, file string) (string, error) {
 
 // openForge builds the GitHub client for the origin remote. It returns a nil
 // forge and a reason when the analysis has to stay local.
-func openForge(ctx context.Context, g *gitx.Client, notice func(string, ...any)) (forge.Forge, string, string, string) {
+func openForge(ctx context.Context, g *gitx.Client, useCache bool, notice func(string, ...any)) (forge.Forge, string, string, string) {
 	raw, err := g.RemoteURL(ctx, "origin")
 	if err != nil {
 		return nil, "", "", "no origin remote"
@@ -176,8 +182,10 @@ func openForge(ctx context.Context, g *gitx.Client, notice func(string, ...any))
 		notice("no GitHub token found (set GITHUB_TOKEN or run `gh auth login`); review threads need one and rate limits are low")
 	}
 	opts := forge.Options{Host: remote.Host, Owner: remote.Owner, Repo: remote.Repo, Token: token}
-	if dir, err := cache.DefaultDir(); err == nil {
-		opts.Cache = cache.Open(dir)
+	if useCache {
+		if dir, err := cache.DefaultDir(); err == nil {
+			opts.Cache = cache.Open(dir)
+		}
 	}
 	f, err := forge.NewGitHub(opts)
 	if err != nil {

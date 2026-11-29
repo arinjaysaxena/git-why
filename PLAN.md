@@ -40,7 +40,7 @@ Rules for v1:
 - [x] Citation checker that drops or flags uncited sentences; no-model fallback to `--raw`
 
 ## Milestone 7: parity + packaging (2026-12-03)
-- [ ] Feature parity with the Node prototype; delete the Node code (repo is Go only)
+- [x] Feature parity with the Node prototype; delete the Node code (repo is Go only)
 - [ ] goreleaser config (linux/darwin/windows, amd64/arm64, checksums, Homebrew formula); snapshot build in CI
 - [ ] Opt-in e2e (`make e2e`) against public repositories
 

@@ -98,3 +98,14 @@ func TestVersionFlag(t *testing.T) {
 		t.Errorf("version output = %q", out)
 	}
 }
+
+func TestModelAndCacheFlagsReachAnalyze(t *testing.T) {
+	var got *options
+	capture := func(_ io.Writer, o *options) error { got = o; return nil }
+	if _, err := execute(t, capture, "a.go:1", "--no-cache", "--model", "m1", "--base-url", "http://h/v1"); err != nil {
+		t.Fatal(err)
+	}
+	if !got.NoCache || got.ModelName != "m1" || got.BaseURL != "http://h/v1" {
+		t.Errorf("unexpected options: %+v", got)
+	}
+}

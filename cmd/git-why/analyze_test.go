@@ -187,3 +187,31 @@ func TestAnalyzeFallsBackToRawWhenNothingIsCited(t *testing.T) {
 		t.Errorf("stderr = %q", errOut)
 	}
 }
+
+func TestModelFlagsOverrideConfiguration(t *testing.T) {
+	s := pipelinetest.NewRetry(t)
+	var gotModel string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		gotModel = body.Model
+		w.Header().Set("Content-Type", "text/event-stream")
+		payload, _ := json.Marshal(map[string]any{"choices": []map[string]any{{"delta": map[string]string{"content": "The cap stops retry storms [C1]."}}}})
+		_, _ = fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", payload)
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("GIT_WHY_BASE_URL", "http://127.0.0.1:1/unused")
+	t.Setenv("GIT_WHY_MODEL", "from-env")
+	out, _, err := runIn(t, s.Repo.Dir(), options{Targets: []string{s.Path + ":4"}, BaseURL: srv.URL + "/v1", ModelName: "from-flag"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotModel != "from-flag" {
+		t.Errorf("model sent = %q, want from-flag", gotModel)
+	}
+	if !strings.Contains(out, "retry storms [C1]") {
+		t.Errorf("narration missing:\n%s", out)
+	}
+}
