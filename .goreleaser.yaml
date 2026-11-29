@@ -1,0 +1,52 @@
+version: 2
+
+project_name: git-why
+
+before:
+  hooks:
+    - go mod tidy
+    - go vet ./...
+
+builds:
+  - id: git-why
+    main: ./cmd/git-why
+    binary: git-why
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X main.version={{.Version}} -X main.commit={{.ShortCommit}}
+
+archives:
+  - id: default
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+changelog:
+  disable: true
+
+brews:
+  - name: git-why
+    repository:
+      owner: arinjaysaxena
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    directory: Formula
+    homepage: https://github.com/arinjaysaxena/git-why
+    description: Explain why a line of code looks the way it does, with every claim cited
+    license: MIT
+    skip_upload: auto
+    test: |
+      system "#{bin}/git-why", "--version"
