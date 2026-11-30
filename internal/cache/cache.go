@@ -26,6 +26,8 @@ type Entry struct {
 	ETag string `json:"etag,omitempty"`
 	// Body is the response payload.
 	Body []byte `json:"body"`
+	// Next is an opaque pagination hint stored with the body (GitLab's X-Next-Page).
+	Next string `json:"next,omitempty"`
 	// Stored is when the entry was written.
 	Stored time.Time `json:"stored"`
 }

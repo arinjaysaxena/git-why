@@ -58,7 +58,8 @@ Rules for v1:
 - [ ] CI green on Linux, macOS and Windows
 
 ## Roadmap (after v1, keep working down this list)
-- [ ] GitLab forge (merge requests, discussions) behind the Forge interface
+- [x] GitLab forge client (merge requests, discussions, closing issues) behind the Forge interface
+- [ ] GitLab wiring: remote host detection, `GITLAB_TOKEN`, `GIT_WHY_FORGE` override
 - [ ] `git why --pr <n>`: explain every non-trivial change in a PR from its history
 - [ ] VS Code extension that renders `--json` as a hover card
 - [ ] Interactive TUI (bubbletea) to browse the evidence graph

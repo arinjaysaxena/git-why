@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// limiter tracks GitHub's rate-limit headers and delays requests once the
+// limiter tracks the forge's rate-limit headers and delays requests once the
 // remaining budget is exhausted until the advertised reset time.
 type limiter struct {
 	mu        sync.Mutex
@@ -58,8 +58,17 @@ func (l *limiter) wait(ctx context.Context) error {
 
 // observe records the headers of a response.
 func (l *limiter) observe(h http.Header) {
-	rem, err1 := strconv.Atoi(h.Get("X-RateLimit-Remaining"))
-	reset, err2 := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64)
+	// GitHub sends X-RateLimit-*; GitLab sends the unprefixed RateLimit-* names.
+	first := func(names ...string) string {
+		for _, n := range names {
+			if v := h.Get(n); v != "" {
+				return v
+			}
+		}
+		return ""
+	}
+	rem, err1 := strconv.Atoi(first("X-RateLimit-Remaining", "RateLimit-Remaining"))
+	reset, err2 := strconv.ParseInt(first("X-RateLimit-Reset", "RateLimit-Reset"), 10, 64)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if err1 == nil {
