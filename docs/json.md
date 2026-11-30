@@ -82,3 +82,22 @@ References found in the text that were not fetched (other repositories, failed o
 ```
 
 Pruned nodes have `"kept": false` and a `reason`.
+
+## `--pr` output
+
+`git why --pr <n> --json` prints one document per pull request (`schemaVersion` 1):
+
+```json
+{
+  "schemaVersion": 1,
+  "pullRequest": { "number": 123, "title": "Raise the limit", "url": "https://github.com/acme/widgets/pull/123", "merged": false, "baseRev": "<merge base sha>" },
+  "regions": [
+    { "path": "w.go", "newPath": "w.go", "start": 3, "end": 3, "removed": 1, "added": 1, "analysis": { "...": "a regular document as above" } }
+  ],
+  "skipped": [{ "path": "go.sum", "reason": "lockfile, generated or vendored file", "lines": 2 }],
+  "online": true,
+  "notices": []
+}
+```
+
+Each region is a block of old lines the pull request rewrites or removes, numbered at `baseRev`; `path` is the file at the base and `newPath` its name after the pull request. `analysis` is the full document of the top-level format for that block, or `null` with an `error` message when it could not be traced. `skipped` lists changes that were not explained, with the reason.

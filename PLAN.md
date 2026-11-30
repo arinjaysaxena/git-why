@@ -60,7 +60,7 @@ Rules for v1:
 ## Roadmap (after v1, keep working down this list)
 - [x] GitLab forge client (merge requests, discussions, closing issues) behind the Forge interface
 - [x] GitLab wiring: remote host detection, `GITLAB_TOKEN`, `GIT_WHY_FORGE` override
-- [ ] `git why --pr <n>`: explain every non-trivial change in a PR from its history
+- [x] `git why --pr <n>`: explain every non-trivial change in a PR from its history
 - [ ] VS Code extension that renders `--json` as a hover card
 - [ ] Interactive TUI (bubbletea) to browse the evidence graph
 - [ ] Batch mode: `git why --hotspots` lists the most-discussed lines in a repo

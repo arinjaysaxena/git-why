@@ -19,6 +19,7 @@ type Fake struct {
 	PRs     map[string][]forge.PullRequest
 	Details map[int]forge.PullRequestDetails
 	Issues  map[int]forge.Issue
+	Refs    map[int]forge.PullRequestRefs
 	Err     error
 
 	// Calls counts forge requests by method name; read it only after the analysis returned.
@@ -52,6 +53,18 @@ func (f *Fake) PullRequestDetails(_ context.Context, n int) (forge.PullRequestDe
 		return forge.PullRequestDetails{}, &forge.APIError{Status: 404, Message: "not found"}
 	}
 	return d, nil
+}
+
+// PullRequestRefs implements forge.Forge.
+func (f *Fake) PullRequestRefs(_ context.Context, n int) (forge.PullRequestRefs, error) {
+	if err := f.call("refs"); err != nil {
+		return forge.PullRequestRefs{}, err
+	}
+	r, ok := f.Refs[n]
+	if !ok {
+		return forge.PullRequestRefs{}, &forge.APIError{Status: 404, Message: "not found"}
+	}
+	return r, nil
 }
 
 // Issue implements forge.Forge.

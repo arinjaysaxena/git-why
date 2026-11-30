@@ -54,10 +54,13 @@ git why internal/queue/queue.go --fn retry   # a function, method or type
 git why internal/queue/queue.go#retry        # same, symbol syntax
 git why internal/queue/queue.go:42 --raw     # evidence timeline only: no model
 git why internal/queue/queue.go:42 --json    # machine-readable evidence graph
+git why --pr 123                             # explain a pull request from the history of the code it replaced
 git why cache stats | clear                  # manage the on-disk cache
 ```
 
 Flags: `--markdown` (the evidence timeline as markdown for pull requests and docs, no model), `--depth N` (commits to walk, default 8, or 3 when GitHub is queried without a token unless you pass it), `--since DATE`, `--no-network`, `--no-cache`, `--explain`, `--model NAME`, `--base-url URL`.
+
+`--pr <number>` takes a pull request (GitHub) or merge request (GitLab) instead of a target. It diffs the pull request against its merge base, picks every block of old lines the change rewrites or removes, and prints the decision history of each block as of the base. Pure insertions, new files, binaries, lockfiles, generated or vendored files and whitespace-only edits are listed under "Not explained". The pull request's commits must be in the clone (`git fetch origin pull/123/head`); a squash-merged pull request whose head is missing falls back to its merge commit. It needs the forge, so it cannot be combined with `--no-network`; there is no model write-up for a whole pull request, but `--json` and `--markdown` work (see [docs/json.md](docs/json.md#--pr-output)).
 
 Symbols are located with `go/parser` for Go files and a portable scanner for TS/JS, Java, Python and Rust. If a name is defined more than once, use `file:line`.
 

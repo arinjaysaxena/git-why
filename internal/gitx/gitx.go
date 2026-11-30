@@ -104,3 +104,9 @@ func (c *Client) MergeInto(ctx context.Context, sha, rev string) (string, error)
 	}
 	return "", nil
 }
+
+// MergeBase returns the best common ancestor of two revisions.
+func (c *Client) MergeBase(ctx context.Context, a, b string) (string, error) {
+	out, err := c.Run(ctx, "merge-base", "--end-of-options", a, b)
+	return strings.TrimSpace(out), err
+}

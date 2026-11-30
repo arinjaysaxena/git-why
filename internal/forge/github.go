@@ -242,6 +242,31 @@ func (g *GitHub) PullRequestsForCommit(ctx context.Context, sha string) ([]PullR
 	return prs, nil
 }
 
+// PullRequestRefs fetches the base, head and merge commits of a pull request.
+func (g *GitHub) PullRequestRefs(ctx context.Context, number int) (PullRequestRefs, error) {
+	var raw struct {
+		Number         int        `json:"number"`
+		Title          string     `json:"title"`
+		HTMLURL        string     `json:"html_url"`
+		MergedAt       *time.Time `json:"merged_at"`
+		MergeCommitSHA string     `json:"merge_commit_sha"`
+		Base           struct {
+			SHA string `json:"sha"`
+		} `json:"base"`
+		Head struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
+	}
+	if err := g.get(ctx, g.repoPath("pulls", fmt.Sprint(number)), &raw); err != nil {
+		return PullRequestRefs{}, err
+	}
+	refs := PullRequestRefs{Number: raw.Number, Title: raw.Title, URL: raw.HTMLURL, Merged: raw.MergedAt != nil, BaseSHA: raw.Base.SHA, HeadSHA: raw.Head.SHA}
+	if refs.Merged {
+		refs.MergeSHA = raw.MergeCommitSHA
+	}
+	return refs, nil
+}
+
 // Issue fetches one issue.
 func (g *GitHub) Issue(ctx context.Context, number int) (Issue, error) {
 	var raw struct {

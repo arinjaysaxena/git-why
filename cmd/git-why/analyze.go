@@ -47,12 +47,14 @@ func analyzeIn(ctx context.Context, cwd string, out io.Writer, o *options) error
 	if err != nil {
 		return fmt.Errorf("%s is not inside a git repository", cwd)
 	}
-	tgt, err := target.Parse(o.Targets[0], o.Fn)
-	if err != nil {
-		return usagef("%v", err)
-	}
-	if tgt.File, err = repoPath(top, cwd, tgt.File); err != nil {
-		return usagef("%v", err)
+	var tgt target.Target
+	if o.PR == 0 {
+		if tgt, err = target.Parse(o.Targets[0], o.Fn); err != nil {
+			return usagef("%v", err)
+		}
+		if tgt.File, err = repoPath(top, cwd, tgt.File); err != nil {
+			return usagef("%v", err)
+		}
 	}
 
 	cfg := pipeline.Config{Git: gitx.New(top), Now: time.Now()}
@@ -70,6 +72,9 @@ func analyzeIn(ctx context.Context, cwd string, out io.Writer, o *options) error
 		} else if opened.why != "" {
 			notice("%s; using local history only", opened.why)
 		}
+	}
+	if o.PR > 0 {
+		return analyzePR(ctx, cfg, out, o, depth, notice)
 	}
 	req := pipeline.Request{Target: tgt, Depth: depth}
 	if !o.SinceTime.IsZero() {
@@ -261,4 +266,31 @@ func terminalWidth() int {
 		return n
 	}
 	return render.DefaultWidth
+}
+
+// analyzePR explains a pull request from the history of the lines it replaced. There is no model write-up for a
+// whole pull request: the output is the deterministic evidence timeline of every region, or its JSON or markdown form.
+func analyzePR(ctx context.Context, cfg pipeline.Config, out io.Writer, o *options, depth int, notice func(string, ...any)) error {
+	if cfg.Forge == nil {
+		return fmt.Errorf("--pr needs a GitHub or GitLab origin remote to look up pull request #%d", o.PR)
+	}
+	req := pipeline.PRRequest{Number: o.PR, Depth: depth}
+	if !o.SinceTime.IsZero() {
+		req.Since = &o.SinceTime
+	}
+	res, err := pipeline.RunPR(ctx, cfg, req)
+	if err != nil {
+		return err
+	}
+	for _, n := range res.Notices {
+		notice("%s", n)
+	}
+	switch {
+	case o.JSON:
+		return render.PRJSON(out, res, o.Explain)
+	case o.Markdown:
+		return render.PRMarkdown(out, res)
+	default:
+		return render.PRRaw(out, res, terminalWidth())
+	}
 }

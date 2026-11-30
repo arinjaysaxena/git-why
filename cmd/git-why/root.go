@@ -38,6 +38,8 @@ type options struct {
 	Since     string
 	NoNetwork bool
 	Explain   bool
+	// PR is the pull request (merge request) number to explain; zero when unset.
+	PR        int
 	NoCache   bool
 	ModelName string
 	BaseURL   string
@@ -65,6 +67,17 @@ func (o *options) validate() error {
 	if formats > 1 {
 		return usagef("--raw, --json and --markdown cannot be combined")
 	}
+	if o.PR < 0 {
+		return usagef("--pr must be a positive number, got %d", o.PR)
+	}
+	if o.PR > 0 {
+		switch {
+		case len(o.Targets) > 0 || o.Fn != "":
+			return usagef("--pr explains a whole pull request and cannot be combined with a target or --fn")
+		case o.NoNetwork:
+			return usagef("--pr needs the forge to find the pull request's commits and cannot be combined with --no-network")
+		}
+	}
 	if o.Depth < 1 {
 		return usagef("--depth must be at least 1, got %d", o.Depth)
 	}
@@ -74,6 +87,9 @@ func (o *options) validate() error {
 			return usagef("--since: %v", err)
 		}
 		o.SinceTime = t
+	}
+	if o.PR > 0 {
+		return nil
 	}
 	if len(o.Targets) == 0 {
 		return usagef("missing target: use <file>:<line>, <file>:<start>-<end>, <file>#<Symbol> or <file> --fn <name>")
@@ -100,7 +116,7 @@ type analyzeFunc func(out io.Writer, o *options) error
 func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	o := &options{}
 	cmd := &cobra.Command{
-		Use:   "git-why <file>:<line>[-<end>] | <file>#<Symbol> | <file> --fn <name>",
+		Use:   "git-why <file>:<line>[-<end>] | <file>#<Symbol> | <file> --fn <name> | --pr <number>",
 		Short: "Explain why a line of code looks the way it does",
 		Long: "git-why reconstructs the decision history behind a line or function: the commits that\n" +
 			"shaped it, the pull requests and issues behind them, and the review discussion.\n" +
@@ -135,6 +151,7 @@ func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	f.BoolVar(&o.NoCache, "no-cache", false, "do not read or write the on-disk response cache")
 	f.StringVar(&o.ModelName, "model", "", "model name for the write-up (overrides GIT_WHY_MODEL)")
 	f.StringVar(&o.BaseURL, "base-url", "", "OpenAI-compatible base URL (overrides GIT_WHY_BASE_URL)")
+	f.IntVar(&o.PR, "pr", 0, "explain every non-trivial change of this pull request (merge request) from the history of the code it replaced")
 	f.BoolVar(&o.Explain, "explain", false, "show relevance scores (debugging)")
 	return cmd
 }

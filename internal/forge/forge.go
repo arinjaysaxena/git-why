@@ -34,12 +34,27 @@ type Issue struct {
 	Labels []string
 }
 
+// PullRequestRefs names the commits that delimit a pull request.
+type PullRequestRefs struct {
+	Number int
+	Title  string
+	URL    string
+	Merged bool
+	// BaseSHA and HeadSHA are the tips the pull request compares; HeadSHA may be absent from a local clone
+	// (fork, deleted branch, squash merge).
+	BaseSHA, HeadSHA string
+	// MergeSHA is the merge or squash commit on the target branch; empty until the pull request is merged.
+	MergeSHA string
+}
+
 // Forge looks up code-host metadata for a single repository.
 type Forge interface {
 	// PullRequestsForCommit returns the pull requests that contain a commit.
 	PullRequestsForCommit(ctx context.Context, sha string) ([]PullRequest, error)
 	// PullRequestDetails fetches a PR with closing issues, comments and review threads.
 	PullRequestDetails(ctx context.Context, number int) (PullRequestDetails, error)
+	// PullRequestRefs returns the base, head and merge commits of one pull request.
+	PullRequestRefs(ctx context.Context, number int) (PullRequestRefs, error)
 	// Issue fetches one issue by number.
 	Issue(ctx context.Context, number int) (Issue, error)
 }

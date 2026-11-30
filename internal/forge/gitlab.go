@@ -235,6 +235,36 @@ func (g *GitLab) PullRequestsForCommit(ctx context.Context, sha string) ([]PullR
 	return prs, nil
 }
 
+// PullRequestRefs fetches the base, head and merge commits of a merge request. A squashed merge request reports
+// its squash commit, which is the commit that landed on the target branch.
+func (g *GitLab) PullRequestRefs(ctx context.Context, number int) (PullRequestRefs, error) {
+	var raw struct {
+		glMR
+		MergeCommitSHA  string `json:"merge_commit_sha"`
+		SquashCommitSHA string `json:"squash_commit_sha"`
+		SHA             string `json:"sha"`
+		DiffRefs        struct {
+			BaseSHA string `json:"base_sha"`
+			HeadSHA string `json:"head_sha"`
+		} `json:"diff_refs"`
+	}
+	if err := g.get(ctx, g.projectPath("merge_requests", strconv.Itoa(number)), &raw); err != nil {
+		return PullRequestRefs{}, err
+	}
+	pr := raw.convert()
+	refs := PullRequestRefs{Number: pr.Number, Title: pr.Title, URL: pr.URL, Merged: pr.Merged, BaseSHA: raw.DiffRefs.BaseSHA, HeadSHA: raw.DiffRefs.HeadSHA}
+	if refs.HeadSHA == "" {
+		refs.HeadSHA = raw.SHA
+	}
+	if pr.Merged {
+		refs.MergeSHA = raw.MergeCommitSHA
+		if refs.MergeSHA == "" {
+			refs.MergeSHA = raw.SquashCommitSHA
+		}
+	}
+	return refs, nil
+}
+
 // Issue fetches one issue.
 func (g *GitLab) Issue(ctx context.Context, number int) (Issue, error) {
 	var raw struct {
