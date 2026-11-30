@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -158,5 +159,92 @@ func TestNoOriginRemoteStaysLocalWithANotice(t *testing.T) {
 	d, errOut := analyzeOnline(t, r, options{})
 	if d.Online || !strings.Contains(errOut, "no origin remote; using local history only") {
 		t.Errorf("online=%v notices:\n%s", d.Online, errOut)
+	}
+}
+
+// gitlabServer answers the merge-request lookup for one commit and counts credentials.
+func gitlabServer(t *testing.T) (hooks func(env map[string]string) *forgeHooks, paths *[]string, tokens *atomic.Int32) {
+	t.Helper()
+	var mu sync.Mutex
+	paths, tokens = new([]string), new(atomic.Int32)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		*paths = append(*paths, r.URL.EscapedPath())
+		mu.Unlock()
+		if r.Header.Get("PRIVATE-TOKEN") != "" {
+			tokens.Add(1)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("[]"))
+	}))
+	t.Cleanup(srv.Close)
+	return func(env map[string]string) *forgeHooks {
+		return &forgeHooks{
+			getenv:  func(k string) string { return env[k] },
+			run:     func(context.Context, string, ...string) (string, error) { return "", errors.New("no CLI") },
+			baseURL: srv.URL,
+		}
+	}, paths, tokens
+}
+
+func gitlabRepo(t *testing.T, remote string) *testrepo.Repo {
+	t.Helper()
+	r := testrepo.New(t)
+	r.AddRemote("origin", remote)
+	for i := 1; i <= 2; i++ {
+		r.Write("w.go", fmt.Sprintf("package w\n\nconst limit = %d\n", i))
+		r.Commit(fmt.Sprintf("set limit %d", i))
+	}
+	return r
+}
+
+func TestGitLabRemoteUsesTheGitLabForgeAndToken(t *testing.T) {
+	r := gitlabRepo(t, "git@gitlab.com:team/sub/widgets.git")
+	hooks, paths, tokens := gitlabServer(t)
+	d, errOut := analyzeOnline(t, r, options{hooks: hooks(map[string]string{"GITLAB_TOKEN": "glpat-x"})})
+	if !d.Online {
+		t.Error("expected an online analysis")
+	}
+	if strings.Contains(errOut, "no GitLab token") || strings.Contains(errOut, "no GitHub token") {
+		t.Errorf("unexpected token notice:\n%s", errOut)
+	}
+	if len(*paths) == 0 || !strings.HasPrefix((*paths)[0], "/projects/team%2Fsub%2Fwidgets/repository/commits/") {
+		t.Fatalf("paths = %v", *paths)
+	}
+	if int(tokens.Load()) != len(*paths) {
+		t.Errorf("%d of %d requests carried the token", tokens.Load(), len(*paths))
+	}
+}
+
+func TestGitLabWithoutATokenSaysHowToAuthenticate(t *testing.T) {
+	r := gitlabRepo(t, "https://gitlab.example.org/team/widgets.git")
+	hooks, _, tokens := gitlabServer(t)
+	_, errOut := analyzeOnline(t, r, options{hooks: hooks(nil)})
+	if !strings.Contains(errOut, "no GitLab token found (set GITLAB_TOKEN)") {
+		t.Errorf("notice missing:\n%s", errOut)
+	}
+	if strings.Contains(errOut, "GitHub") || tokens.Load() != 0 {
+		t.Errorf("GitHub wording leaked or credentials sent (%d):\n%s", tokens.Load(), errOut)
+	}
+}
+
+func TestForgeOverrideSelectsGitLabForCustomHosts(t *testing.T) {
+	r := gitlabRepo(t, "https://code.example.org/team/widgets.git")
+	hooks, paths, _ := gitlabServer(t)
+	analyzeOnline(t, r, options{hooks: hooks(map[string]string{"GIT_WHY_FORGE": "gitlab", "GITLAB_TOKEN": "t"})})
+	if len(*paths) == 0 || !strings.HasPrefix((*paths)[0], "/projects/team%2Fwidgets/") {
+		t.Fatalf("paths = %v", *paths)
+	}
+}
+
+func TestInvalidForgeOverrideStaysLocalWithANotice(t *testing.T) {
+	r := gitlabRepo(t, "https://gitlab.com/team/widgets.git")
+	hooks, paths, _ := gitlabServer(t)
+	d, errOut := analyzeOnline(t, r, options{hooks: hooks(map[string]string{"GIT_WHY_FORGE": "bitbucket"})})
+	if d.Online || len(*paths) != 0 {
+		t.Errorf("online=%v requests=%v", d.Online, *paths)
+	}
+	if !strings.Contains(errOut, "GIT_WHY_FORGE must be github or gitlab") {
+		t.Errorf("notice missing:\n%s", errOut)
 	}
 }

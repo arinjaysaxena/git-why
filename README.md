@@ -69,9 +69,13 @@ Symbols are located with `go/parser` for Go files and a portable scanner for TS/
 | `GIT_WHY_MODEL` | Model name (or `--model`) | `llama3.1` |
 | `GIT_WHY_API_KEY` | Key sent as a bearer token | unset |
 | `GITHUB_TOKEN`, `GH_TOKEN` | Raises the GitHub rate limit; needed for review threads and private repos (falls back to `gh auth token`) | unset |
-| `GIT_WHY_CACHE` | Where GitHub lookups are cached | user cache directory |
+| `GITLAB_TOKEN`, `GL_TOKEN` | Token for GitLab remotes (`PRIVATE-TOKEN` header); needed for private projects and a useful rate limit | unset |
+| `GIT_WHY_FORGE` | Force `github` or `gitlab` for hosts that cannot be detected from their name (`gitlab.com` and `gitlab.*` hosts are detected automatically) | auto |
+| `GIT_WHY_CACHE` | Where forge lookups are cached | user cache directory |
 
-If GitHub is unreachable, rate limited or rejects the token, git-why prints a notice and continues with local git history only. Every sentence of a model write-up must cite evidence; uncited sentences are dropped.
+GitLab (gitlab.com and self-managed) is supported too: merge requests stand in for pull requests, and diff discussions become review threads matched by their original position.
+
+If the forge is unreachable, rate limited or rejects the token, git-why prints a notice and continues with local git history only. Every sentence of a model write-up must cite evidence; uncited sentences are dropped.
 
 ## How it works
 

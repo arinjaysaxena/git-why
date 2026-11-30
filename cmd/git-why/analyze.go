@@ -63,9 +63,9 @@ func analyzeIn(ctx context.Context, cwd string, out io.Writer, o *options) error
 			cfg.Forge, cfg.Owner, cfg.Repo = opened.forge, opened.owner, opened.repo
 			if !opened.authenticated && !o.DepthSet && depth > unauthenticatedDepth {
 				depth = unauthenticatedDepth
-				notice("no GitHub token found (set GITHUB_TOKEN or run `gh auth login`): review threads are unavailable and rate limits are low, so only the %d newest commits are walked; pass --depth to change that", depth)
+				notice("%s; review threads are unavailable and rate limits are low, so only the %d newest commits are walked; pass --depth to change that", opened.missingToken(), depth)
 			} else if !opened.authenticated {
-				notice("no GitHub token found (set GITHUB_TOKEN or run `gh auth login`): review threads are unavailable and rate limits are low")
+				notice("%s; review threads are unavailable and rate limits are low", opened.missingToken())
 			}
 		} else if opened.why != "" {
 			notice("%s; using local history only", opened.why)
@@ -195,10 +195,19 @@ type openedForge struct {
 	forge         forge.Forge
 	owner, repo   string
 	authenticated bool
+	kind          forge.Kind
 	why           string
 }
 
-// openForge builds the GitHub client for the origin remote.
+// missingToken is the notice text explaining how to authenticate with the detected forge.
+func (o openedForge) missingToken() string {
+	if o.kind == forge.KindGitLab {
+		return "no GitLab token found (set GITLAB_TOKEN)"
+	}
+	return "no GitHub token found (set GITHUB_TOKEN or run `gh auth login`)"
+}
+
+// openForge builds the GitHub or GitLab client for the origin remote.
 func openForge(ctx context.Context, g *gitx.Client, useCache bool, hooks *forgeHooks) openedForge {
 	raw, err := g.RemoteURL(ctx, "origin")
 	if err != nil {
@@ -210,22 +219,40 @@ func openForge(ctx context.Context, g *gitx.Client, useCache bool, hooks *forgeH
 	}
 	var getenv func(string) string
 	var runCmd func(context.Context, string, ...string) (string, error)
-	opts := forge.Options{Host: remote.Host, Owner: remote.Owner, Repo: remote.Repo}
+	baseURL, graphqlURL := "", ""
 	if hooks != nil {
 		getenv, runCmd = hooks.getenv, hooks.run
-		opts.BaseURL, opts.GraphQLURL = hooks.baseURL, hooks.graphqlURL
+		baseURL, graphqlURL = hooks.baseURL, hooks.graphqlURL
 	}
-	opts.Token, _ = forge.DiscoverToken(ctx, remote.Host, getenv, runCmd)
+	env := getenv
+	if env == nil {
+		env = os.Getenv
+	}
+	kind, err := forge.DetectKind(remote.Host, env("GIT_WHY_FORGE"))
+	if err != nil {
+		return openedForge{why: err.Error()}
+	}
+	var store *cache.Cache
 	if useCache {
 		if dir, err := cache.DefaultDir(); err == nil {
-			opts.Cache = cache.Open(dir)
+			store = cache.Open(dir)
 		}
 	}
+	if kind == forge.KindGitLab {
+		token := forge.DiscoverGitLabToken(getenv)
+		f, err := forge.NewGitLab(forge.GitLabOptions{Host: remote.Host, Owner: remote.Owner, Repo: remote.Repo, Token: token, BaseURL: baseURL, Cache: store})
+		if err != nil {
+			return openedForge{why: err.Error()}
+		}
+		return openedForge{forge: f, owner: remote.Owner, repo: remote.Repo, authenticated: token != "", kind: kind}
+	}
+	opts := forge.Options{Host: remote.Host, Owner: remote.Owner, Repo: remote.Repo, BaseURL: baseURL, GraphQLURL: graphqlURL, Cache: store}
+	opts.Token, _ = forge.DiscoverToken(ctx, remote.Host, getenv, runCmd)
 	f, err := forge.NewGitHub(opts)
 	if err != nil {
 		return openedForge{why: err.Error()}
 	}
-	return openedForge{forge: f, owner: remote.Owner, repo: remote.Repo, authenticated: opts.Token != ""}
+	return openedForge{forge: f, owner: remote.Owner, repo: remote.Repo, authenticated: opts.Token != "", kind: kind}
 }
 
 // terminalWidth reads COLUMNS when it is set to something sensible.
