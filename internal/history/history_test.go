@@ -283,3 +283,62 @@ func TestEmptyResultWhenRangeNeverChanged(t *testing.T) {
 		t.Error("expected error for untracked file")
 	}
 }
+
+func TestWalkFollowsRangeThatMovesDownTheFile(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("a.go", src("1"))
+	r.Commit("add F")
+	r.Write("a.go", src("2"))
+	r.Commit("return two")
+	// Eight lines are inserted above F: its range moves from 3-5 to 11-13 without its content changing.
+	header := "package a\n\n// helpers\nfunc h1() {}\nfunc h2() {}\nfunc h3() {}\nfunc h4() {}\nfunc h5() {}\nfunc h6() {}\n\n"
+	r.Write("a.go", header+"func F() int {\n\treturn 2\n}\n")
+	r.Commit("add helpers above F")
+	r.Write("a.go", header+"func F() int {\n\treturn 3\n}\n")
+	r.Commit("return three")
+
+	res, err := walker(r).Walk(context.Background(), history.Query{Path: "a.go", Start: 11, End: 13})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The helper commit only moved the range; the commits that changed it are all still found.
+	got := subjects(res)
+	want := []string{"return three", "return two", "add F"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("subjects = %v, want %v", got, want)
+	}
+	if res.Stop != history.StopIntroduced {
+		t.Errorf("stop = %q", res.Stop)
+	}
+}
+
+func TestWalkFollowsFunctionMovedWithinTheFile(t *testing.T) {
+	r := testrepo.New(t)
+	other := "func G() string {\n\treturn \"g\"\n}\n"
+	r.Write("a.go", "package a\n\n"+other+"\nfunc F() int {\n\treturn 1\n}\n")
+	r.Commit("add G and F")
+	r.Write("a.go", "package a\n\n"+other+"\nfunc F() int {\n\treturn 2\n}\n")
+	r.Commit("return two")
+	// F is cut and pasted above G.
+	r.Write("a.go", "package a\n\nfunc F() int {\n\treturn 2\n}\n\n"+other)
+	r.Commit("reorder: F first")
+	r.Write("a.go", "package a\n\nfunc F() int {\n\treturn 3\n}\n\n"+other)
+	r.Commit("return three")
+
+	res, err := walker(r).Walk(context.Background(), history.Query{Path: "a.go", Start: 3, End: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := subjects(res)
+	if len(got) == 0 || got[0] != "return three" {
+		t.Fatalf("subjects = %v", got)
+	}
+	if got[len(got)-1] != "add G and F" && got[len(got)-1] != "reorder: F first" {
+		t.Errorf("walk should end at the commit that introduced the lines, got %v", got)
+	}
+	for _, c := range res.Commits {
+		if c.Subject == "return three" && (len(c.Hunks) != 1 || !reflect.DeepEqual(c.Hunks[0].Added, []string{"\treturn 3"})) {
+			t.Errorf("hunk of the newest commit = %+v", c.Hunks)
+		}
+	}
+}

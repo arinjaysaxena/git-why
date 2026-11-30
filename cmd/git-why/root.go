@@ -28,10 +28,12 @@ func usagef(format string, a ...any) error { return &usageError{msg: fmt.Sprintf
 
 // options holds every flag of the root command.
 type options struct {
-	Fn        string
-	Raw       bool
-	JSON      bool
-	Depth     int
+	Fn    string
+	Raw   bool
+	JSON  bool
+	Depth int
+	// DepthSet reports that --depth was given explicitly, which disables the lower default without a token.
+	DepthSet  bool
 	Since     string
 	NoNetwork bool
 	Explain   bool
@@ -45,6 +47,8 @@ type options struct {
 	Targets []string
 	// Err receives notices; set by the command.
 	Err io.Writer
+	// hooks overrides token discovery and API endpoints (tests).
+	hooks *forgeHooks
 	// Model overrides the narration endpoint taken from the environment (tests).
 	Model *narrate.Config
 }
@@ -101,6 +105,7 @@ func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.Targets = args
 			o.Err = cmd.ErrOrStderr()
+			o.DepthSet = cmd.Flags().Changed("depth")
 			if err := o.validate(); err != nil {
 				return err
 			}

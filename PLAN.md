@@ -49,12 +49,12 @@ Rules for v1:
 - [ ] CHANGELOG, tag v1.0.0, release notes
 
 ### v1 acceptance criteria
-- [ ] No JavaScript left in the repo; `go vet` and golangci-lint clean
-- [ ] History walker passes fixture tests for renames, moves, merges and squash merges
-- [ ] Review threads are correctly filtered to the target lines (fixture with drifted `originalLine`)
-- [ ] Narration never outputs an uncited sentence (tested with a fake model)
-- [ ] Works with no token and with `--no-network`, with clear notices
-- [ ] goreleaser snapshot builds all targets in CI
+- [x] No JavaScript left in the repo; `go vet` and golangci-lint clean
+- [x] History walker passes fixture tests for renames, moves, merges and squash merges
+- [x] Review threads are correctly filtered to the target lines (fixture with drifted `originalLine`)
+- [x] Narration never outputs an uncited sentence (tested with a fake model)
+- [x] Works with no token and with `--no-network`, with clear notices
+- [x] goreleaser snapshot builds all targets in CI
 - [ ] CI green on Linux, macOS and Windows
 
 ## Roadmap (after v1, keep working down this list)

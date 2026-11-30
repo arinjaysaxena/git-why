@@ -57,7 +57,7 @@ git why internal/queue/queue.go:42 --json    # machine-readable evidence graph
 git why cache stats | clear                  # manage the on-disk cache
 ```
 
-Flags: `--depth N` (commits to walk, default 8), `--since DATE`, `--no-network`, `--no-cache`, `--explain`, `--model NAME`, `--base-url URL`.
+Flags: `--depth N` (commits to walk, default 8, or 3 when GitHub is queried without a token unless you pass it), `--since DATE`, `--no-network`, `--no-cache`, `--explain`, `--model NAME`, `--base-url URL`.
 
 Symbols are located with `go/parser` for Go files and a portable scanner for TS/JS, Java, Python and Rust. If a name is defined more than once, use `file:line`.
 
@@ -80,7 +80,7 @@ If GitHub is unreachable, rate limited or rejects the token, git-why prints a no
 3. **Rank.** Everything becomes an evidence graph of commits, PRs, issues and review comments. Nodes are scored by how much of the range their hunk touches, recency, review comments on the exact lines, identifiers shared with the code, and maintainer authorship; low scorers are pruned. `--explain` prints the scores.
 4. **Narrate.** The ranked evidence, with stable IDs (`C1`, `PR2`, `I1`, `R3`), goes to the model. Every returned sentence must cite an ID that exists; uncited sentences are dropped. If no model answers, or nothing grounded remains, git-why prints the raw timeline instead.
 
-Without a token it still works, with lower rate limits and no review threads; `--no-network` skips GitHub entirely. Each degradation is reported as a notice on stderr.
+Without a token it still works, with lower rate limits, no review threads and a default walk of 3 commits (pass `--depth` to override); `--no-network` skips GitHub entirely. Each degradation is reported as a notice on stderr.
 
 ## Development
 

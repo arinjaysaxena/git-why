@@ -56,15 +56,22 @@ func analyzeIn(ctx context.Context, cwd string, out io.Writer, o *options) error
 	}
 
 	cfg := pipeline.Config{Git: gitx.New(top), Now: time.Now()}
+	depth := o.Depth
 	if !o.NoNetwork {
-		f, owner, repo, why := openForge(ctx, cfg.Git, !o.NoCache, notice)
-		if f != nil {
-			cfg.Forge, cfg.Owner, cfg.Repo = f, owner, repo
-		} else if why != "" {
-			notice("%s; using local history only", why)
+		opened := openForge(ctx, cfg.Git, !o.NoCache, o.hooks)
+		if opened.forge != nil {
+			cfg.Forge, cfg.Owner, cfg.Repo = opened.forge, opened.owner, opened.repo
+			if !opened.authenticated && !o.DepthSet && depth > unauthenticatedDepth {
+				depth = unauthenticatedDepth
+				notice("no GitHub token found (set GITHUB_TOKEN or run `gh auth login`): review threads are unavailable and rate limits are low, so only the %d newest commits are walked; pass --depth to change that", depth)
+			} else if !opened.authenticated {
+				notice("no GitHub token found (set GITHUB_TOKEN or run `gh auth login`): review threads are unavailable and rate limits are low")
+			}
+		} else if opened.why != "" {
+			notice("%s; using local history only", opened.why)
 		}
 	}
-	req := pipeline.Request{Target: tgt, Depth: o.Depth}
+	req := pipeline.Request{Target: tgt, Depth: depth}
 	if !o.SinceTime.IsZero() {
 		req.Since = &o.SinceTime
 	}
@@ -166,22 +173,44 @@ func repoPath(top, cwd, file string) (string, error) {
 	return path.Clean(filepath.ToSlash(rel)), nil
 }
 
-// openForge builds the GitHub client for the origin remote. It returns a nil
-// forge and a reason when the analysis has to stay local.
-func openForge(ctx context.Context, g *gitx.Client, useCache bool, notice func(string, ...any)) (forge.Forge, string, string, string) {
+// unauthenticatedDepth is how many commits are walked when no token is available, to stay inside the anonymous
+// rate limit (60 requests per hour); an explicit --depth wins.
+const unauthenticatedDepth = 3
+
+// forgeHooks replaces the process environment, the gh binary and the API endpoints; tests set it.
+type forgeHooks struct {
+	getenv     func(string) string
+	run        func(ctx context.Context, name string, args ...string) (string, error)
+	baseURL    string
+	graphqlURL string
+}
+
+// openedForge is the result of openForge. forge is nil, with a reason in why, when the analysis has to stay local.
+type openedForge struct {
+	forge         forge.Forge
+	owner, repo   string
+	authenticated bool
+	why           string
+}
+
+// openForge builds the GitHub client for the origin remote.
+func openForge(ctx context.Context, g *gitx.Client, useCache bool, hooks *forgeHooks) openedForge {
 	raw, err := g.RemoteURL(ctx, "origin")
 	if err != nil {
-		return nil, "", "", "no origin remote"
+		return openedForge{why: "no origin remote"}
 	}
 	remote, err := gitx.ParseRemote(raw)
 	if err != nil {
-		return nil, "", "", fmt.Sprintf("origin remote not understood (%v)", err)
+		return openedForge{why: fmt.Sprintf("origin remote not understood (%v)", err)}
 	}
-	token, _ := forge.DiscoverToken(ctx, remote.Host, nil, nil)
-	if token == "" {
-		notice("no GitHub token found (set GITHUB_TOKEN or run `gh auth login`); review threads need one and rate limits are low")
+	var getenv func(string) string
+	var runCmd func(context.Context, string, ...string) (string, error)
+	opts := forge.Options{Host: remote.Host, Owner: remote.Owner, Repo: remote.Repo}
+	if hooks != nil {
+		getenv, runCmd = hooks.getenv, hooks.run
+		opts.BaseURL, opts.GraphQLURL = hooks.baseURL, hooks.graphqlURL
 	}
-	opts := forge.Options{Host: remote.Host, Owner: remote.Owner, Repo: remote.Repo, Token: token}
+	opts.Token, _ = forge.DiscoverToken(ctx, remote.Host, getenv, runCmd)
 	if useCache {
 		if dir, err := cache.DefaultDir(); err == nil {
 			opts.Cache = cache.Open(dir)
@@ -189,9 +218,9 @@ func openForge(ctx context.Context, g *gitx.Client, useCache bool, notice func(s
 	}
 	f, err := forge.NewGitHub(opts)
 	if err != nil {
-		return nil, "", "", err.Error()
+		return openedForge{why: err.Error()}
 	}
-	return f, remote.Owner, remote.Repo, ""
+	return openedForge{forge: f, owner: remote.Owner, repo: remote.Repo, authenticated: opts.Token != ""}
 }
 
 // terminalWidth reads COLUMNS when it is set to something sensible.
