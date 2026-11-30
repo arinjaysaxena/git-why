@@ -86,6 +86,11 @@ func analyzeIn(ctx context.Context, cwd string, out io.Writer, o *options) error
 	switch {
 	case o.JSON:
 		return render.JSON(out, res, o.Explain)
+	case o.Markdown:
+		if err := render.Markdown(out, res); err != nil {
+			return err
+		}
+		return explainTo(out, res, o)
 	default:
 		if !o.Raw {
 			done, err := narrateTo(ctx, out, res, o, notice)

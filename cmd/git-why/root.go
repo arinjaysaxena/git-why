@@ -28,10 +28,11 @@ func usagef(format string, a ...any) error { return &usageError{msg: fmt.Sprintf
 
 // options holds every flag of the root command.
 type options struct {
-	Fn    string
-	Raw   bool
-	JSON  bool
-	Depth int
+	Fn       string
+	Raw      bool
+	JSON     bool
+	Markdown bool
+	Depth    int
 	// DepthSet reports that --depth was given explicitly, which disables the lower default without a token.
 	DepthSet  bool
 	Since     string
@@ -55,8 +56,14 @@ type options struct {
 
 // validate checks flag combinations and parses derived values.
 func (o *options) validate() error {
-	if o.Raw && o.JSON {
-		return usagef("--raw and --json cannot be combined")
+	formats := 0
+	for _, on := range []bool{o.Raw, o.JSON, o.Markdown} {
+		if on {
+			formats++
+		}
+	}
+	if formats > 1 {
+		return usagef("--raw, --json and --markdown cannot be combined")
 	}
 	if o.Depth < 1 {
 		return usagef("--depth must be at least 1, got %d", o.Depth)
@@ -120,6 +127,7 @@ func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&o.Fn, "fn", "", "analyze the function, method or type with this name")
 	f.BoolVar(&o.Raw, "raw", false, "print the evidence timeline only, without a model")
+	f.BoolVar(&o.Markdown, "markdown", false, "print the evidence timeline as markdown, without a model")
 	f.BoolVar(&o.JSON, "json", false, "print the evidence graph as JSON")
 	f.IntVar(&o.Depth, "depth", defaultDepth, "maximum number of commits to walk")
 	f.StringVar(&o.Since, "since", "", "ignore history older than this date (YYYY-MM-DD)")

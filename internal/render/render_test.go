@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/arinjaysaxena/git-why/internal/evidence"
 	"github.com/arinjaysaxena/git-why/internal/gitx"
 	"github.com/arinjaysaxena/git-why/internal/pipeline"
 	"github.com/arinjaysaxena/git-why/internal/pipeline/pipelinetest"
@@ -77,6 +78,43 @@ func TestRawLocalOnlyGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden(t, "raw_local.golden", normalise(b.String(), shas))
+}
+
+func TestMarkdownGolden(t *testing.T) {
+	for name, online := range map[string]bool{"markdown_online.golden": true, "markdown_local.golden": false} {
+		res, shas := result(t, online)
+		var b bytes.Buffer
+		if err := render.Markdown(&b, res); err != nil {
+			t.Fatal(err)
+		}
+		golden(t, name, normalise(b.String(), shas))
+	}
+}
+
+func TestMarkdownDoesNotNotifyOrInjectMarkup(t *testing.T) {
+	res, _ := result(t, true)
+	for _, n := range res.Graph.Nodes {
+		switch n.Kind {
+		case evidence.KindPullRequest:
+			n.Title = "Fix *bold* [link](http://x) <b>tag</b> _under_"
+			n.Author = "someone"
+		case evidence.KindCommit:
+			n.Author = "Some One"
+		}
+	}
+	var b bytes.Buffer
+	if err := render.Markdown(&b, res); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	for _, bad := range []string{"*bold*", "[link](", "<b>", " @someone"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("output contains raw %q:\n%s", bad, out)
+		}
+	}
+	if !strings.Contains(out, "`@someone`") || !strings.Contains(out, "`Some One`") || !strings.Contains(out, "\\*bold\\*") {
+		t.Errorf("expected escaped markup and a code-quoted login:\n%s", out)
+	}
 }
 
 func TestJSONGolden(t *testing.T) {

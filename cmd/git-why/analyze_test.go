@@ -215,3 +215,19 @@ func TestModelFlagsOverrideConfiguration(t *testing.T) {
 		t.Errorf("narration missing:\n%s", out)
 	}
 }
+
+func TestAnalyzeMarkdownNeedsNoModelAndStaysQuiet(t *testing.T) {
+	s := pipelinetest.NewRetry(t)
+	out, errOut, err := runIn(t, s.Repo.Dir(), options{Markdown: true, Targets: []string{s.Path + ":4"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"### Why `internal/retry/backoff.go:4`", "maxAttempts := 3", "Cap retries to avoid thundering herd", "introduced here"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if errOut != "" {
+		t.Errorf("markdown must not try to reach a model or print notices offline, got %q", errOut)
+	}
+}

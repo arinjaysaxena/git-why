@@ -63,6 +63,8 @@ func TestUsageErrors(t *testing.T) {
 		{"no target", nil, "missing target"},
 		{"two targets", []string{"a.go:1", "b.go:2"}, "expected one target"},
 		{"raw and json", []string{"a.go:1", "--raw", "--json"}, "cannot be combined"},
+		{"markdown and raw", []string{"a.go:1", "--markdown", "--raw"}, "cannot be combined"},
+		{"markdown and json", []string{"a.go:1", "--markdown", "--json"}, "cannot be combined"},
 		{"zero depth", []string{"a.go:1", "--depth", "0"}, "--depth must be at least 1"},
 		{"bad since", []string{"a.go:1", "--since", "last tuesday"}, "--since"},
 	}

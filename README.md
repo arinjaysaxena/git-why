@@ -57,7 +57,7 @@ git why internal/queue/queue.go:42 --json    # machine-readable evidence graph
 git why cache stats | clear                  # manage the on-disk cache
 ```
 
-Flags: `--depth N` (commits to walk, default 8, or 3 when GitHub is queried without a token unless you pass it), `--since DATE`, `--no-network`, `--no-cache`, `--explain`, `--model NAME`, `--base-url URL`.
+Flags: `--markdown` (the evidence timeline as markdown for pull requests and docs, no model), `--depth N` (commits to walk, default 8, or 3 when GitHub is queried without a token unless you pass it), `--since DATE`, `--no-network`, `--no-cache`, `--explain`, `--model NAME`, `--base-url URL`.
 
 Symbols are located with `go/parser` for Go files and a portable scanner for TS/JS, Java, Python and Rust. If a name is defined more than once, use `file:line`.
 
