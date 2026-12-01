@@ -61,6 +61,12 @@ func analyzeIn(ctx context.Context, cwd string, out io.Writer, o *options) error
 	}
 
 	cfg := pipeline.Config{Git: gitx.New(top), Now: time.Now()}
+	if !o.NoCache {
+		// History of a fixed commit never changes, so this cache is safe offline too.
+		if dir, err := cache.DefaultDir(); err == nil {
+			cfg.Cache = cache.Open(dir)
+		}
+	}
 	depth := o.Depth
 	if o.NoNetwork {
 		if m := openMirrorForge(ctx, cfg.Git, o.hooks); m != nil {

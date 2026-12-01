@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/arinjaysaxena/git-why/internal/cache"
 	"github.com/arinjaysaxena/git-why/internal/evidence"
 	"github.com/arinjaysaxena/git-why/internal/forge"
 	"github.com/arinjaysaxena/git-why/internal/gitx"
@@ -38,6 +39,8 @@ type Config struct {
 	Now time.Time
 	// Workers bounds concurrent forge requests (default 4).
 	Workers int
+	// Cache, when set, remembers finished history walks between runs (see history.Walker).
+	Cache *cache.Cache
 }
 
 // Request describes one analysis.
@@ -74,7 +77,7 @@ func Run(ctx context.Context, cfg Config, req Request) (*Result, error) {
 	if rev == "" {
 		rev = "HEAD"
 	}
-	w := &history.Walker{Git: cfg.Git}
+	w := &history.Walker{Git: cfg.Git, Cache: cfg.Cache}
 	walk, resolved, err := w.WalkTarget(ctx, history.TargetQuery{Target: req.Target, Rev: rev, Depth: req.Depth, Since: req.Since})
 	if err != nil {
 		return nil, err

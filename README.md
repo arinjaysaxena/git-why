@@ -78,7 +78,7 @@ Symbols are located with `go/parser` for Go files and a portable scanner for TS/
 | `GITHUB_TOKEN`, `GH_TOKEN` | Raises the GitHub rate limit; needed for review threads and private repos (falls back to `gh auth token`) | unset |
 | `GITLAB_TOKEN`, `GL_TOKEN` | Token for GitLab remotes (`PRIVATE-TOKEN` header); needed for private projects and a useful rate limit | unset |
 | `GIT_WHY_FORGE` | Force `github` or `gitlab` for hosts that cannot be detected from their name (`gitlab.com` and `gitlab.*` hosts are detected automatically) | auto |
-| `GIT_WHY_CACHE` | Where forge lookups are cached | user cache directory |
+| `GIT_WHY_CACHE` | Where forge lookups and finished history walks are cached | user cache directory |
 
 GitLab (gitlab.com and self-managed) is supported too: merge requests stand in for pull requests, and diff discussions become review threads matched by their original position.
 
@@ -87,7 +87,7 @@ If the forge is unreachable, rate limited or rejects the token, git-why prints a
 ## How it works
 
 1. **Walk.** The target is resolved to a line range (symbols are located first). `git log -L` follows that range back through commits, re-anchoring across file renames and moves, and records the hunk each commit applied to those lines. The walk stops at the commit that introduced the lines, at `--depth`, or at `--since`.
-2. **Gather.** For a GitHub `origin`, each commit is mapped to its pull requests (squash and rebase merges included). One GraphQL query returns the PR body, closing issues and review threads; threads are kept only when they sit on the target file and overlap the range, allowing for `originalLine` drift. Issues named in commit messages (`#123`, `GH-123`, URLs) are fetched too. Requests run in a bounded pool behind a rate-limit-aware limiter and are cached on disk with ETag revalidation.
+2. **Gather.** For a GitHub `origin`, each commit is mapped to its pull requests (squash and rebase merges included). One GraphQL query returns the PR body, closing issues and review threads; threads are kept only when they sit on the target file and overlap the range, allowing for `originalLine` drift. Issues named in commit messages (`#123`, `GH-123`, URLs) are fetched too. Requests run in a bounded pool behind a rate-limit-aware limiter and are cached on disk with ETag revalidation. The finished history walk is cached too, keyed by the commit it starts from, the range and the limits; a commit fixes its whole history, so those entries never go stale (`--no-cache` skips them, `make bench` shows the difference on a 300-commit history).
 3. **Rank.** Everything becomes an evidence graph of commits, PRs, issues and review comments. Nodes are scored by how much of the range their hunk touches, recency, review comments on the exact lines, identifiers shared with the code, and maintainer authorship; low scorers are pruned. `--explain` prints the scores.
 4. **Narrate.** The ranked evidence, with stable IDs (`C1`, `PR2`, `I1`, `R3`), goes to the model. Every returned sentence must cite an ID that exists; uncited sentences are dropped. If no model answers, or nothing grounded remains, git-why prints the raw timeline instead.
 

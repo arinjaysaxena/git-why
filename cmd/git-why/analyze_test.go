@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/arinjaysaxena/git-why/internal/cache"
 	"github.com/arinjaysaxena/git-why/internal/narrate"
 	"github.com/arinjaysaxena/git-why/internal/pipeline/pipelinetest"
 )
@@ -22,6 +23,9 @@ func runIn(t *testing.T, dir string, o options) (out, errOut string, err error) 
 	var so, se bytes.Buffer
 	o.Err = &se
 	o.NoNetwork = true
+	if os.Getenv("GIT_WHY_CACHE") == "" {
+		t.Setenv("GIT_WHY_CACHE", t.TempDir()) // never write into the developer's real cache
+	}
 	if o.Depth == 0 {
 		o.Depth = defaultDepth
 	}
@@ -229,5 +233,43 @@ func TestAnalyzeMarkdownNeedsNoModelAndStaysQuiet(t *testing.T) {
 	}
 	if errOut != "" {
 		t.Errorf("markdown must not try to reach a model or print notices offline, got %q", errOut)
+	}
+}
+
+func historyEntries(t *testing.T, dir string) int {
+	t.Helper()
+	st, err := cache.Open(dir).Stats()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st.Scopes["local/history/v1"]
+}
+
+func TestAnalyzeCachesTheHistoryWalkUnlessDisabled(t *testing.T) {
+	s := pipelinetest.NewRetry(t)
+	dir := t.TempDir()
+	t.Setenv("GIT_WHY_CACHE", dir)
+	target := []string{s.Path + ":4"}
+
+	cold, _, err := runIn(t, s.Repo.Dir(), options{Raw: true, NoCache: true, Targets: target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := historyEntries(t, dir); n != 0 {
+		t.Fatalf("--no-cache wrote %d history entries", n)
+	}
+	first, _, err := runIn(t, s.Repo.Dir(), options{Raw: true, Targets: target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := historyEntries(t, dir); n != 1 {
+		t.Fatalf("history entries after a cached run = %d, want 1", n)
+	}
+	second, _, err := runIn(t, s.Repo.Dir(), options{Raw: true, Targets: target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != cold || second != cold {
+		t.Fatalf("cached output differs from uncached\ncold:\n%s\nwarm:\n%s", cold, second)
 	}
 }

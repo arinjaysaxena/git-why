@@ -3,6 +3,8 @@ package history_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -157,4 +159,49 @@ func TestCorruptEntryIsRecomputedAndErrorsAreNotCached(t *testing.T) {
 	if st, _ := c.Stats(); st.Entries != 1 {
 		t.Fatalf("failures must not create entries, got %d", st.Entries)
 	}
+}
+
+// largeHistory builds a repository whose tracked line changed in every one of n commits, with unrelated churn
+// elsewhere in the file, the shape that makes `git log -L` expensive.
+func largeHistory(b *testing.B, n int) *testrepo.Repo {
+	b.Helper()
+	r := testrepo.New(b)
+	body := make([]string, 400)
+	for i := range body {
+		body[i] = fmt.Sprintf("line %d", i)
+	}
+	r.Write("big.txt", strings.Join(body, "\n")+"\n").Commit("seed")
+	for c := 0; c < n; c++ {
+		body[200] = fmt.Sprintf("revision %d", c)
+		body[(c*7)%len(body)+0] = fmt.Sprintf("noise %d", c)
+		r.Write("big.txt", strings.Join(body, "\n")+"\n").Commit(fmt.Sprintf("edit %d", c))
+	}
+	return r
+}
+
+// BenchmarkWalkLargeHistory compares a walk of a long history without a cache (git log -L every time) with the
+// same walk served from the cache.
+func BenchmarkWalkLargeHistory(b *testing.B) {
+	r := largeHistory(b, 300)
+	q := history.Query{Path: "big.txt", Start: 201, End: 201, Depth: 300}
+	b.Run("uncached", func(b *testing.B) {
+		w := &history.Walker{Git: gitx.New(r.Dir())}
+		for i := 0; i < b.N; i++ {
+			if res, err := w.Walk(context.Background(), q); err != nil || len(res.Commits) < 300 {
+				b.Fatalf("walk: %v (%d commits)", err, len(res.Commits))
+			}
+		}
+	})
+	b.Run("cached", func(b *testing.B) {
+		w := &history.Walker{Git: gitx.New(r.Dir()), Cache: cache.Open(b.TempDir())}
+		if _, err := w.Walk(context.Background(), q); err != nil { // warm the entry
+			b.Fatal(err)
+		}
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			if res, err := w.Walk(context.Background(), q); err != nil || len(res.Commits) < 300 {
+				b.Fatalf("walk: %v (%d commits)", err, len(res.Commits))
+			}
+		}
+	})
 }
