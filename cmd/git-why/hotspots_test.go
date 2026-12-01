@@ -1,0 +1,104 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/arinjaysaxena/git-why/internal/testrepo"
+)
+
+func hotspotRepo(t *testing.T) *testrepo.Repo {
+	t.Helper()
+	r := testrepo.New(t)
+	r.Write("svc/limits.txt", "name\nmax = 1\n").Commit("one")
+	r.Write("svc/limits.txt", "name\nmax = 2\n").Commit("two")
+	r.Write("svc/limits.txt", "name\nmax = 3\n").Commit("three")
+	r.Write("misc.txt", "a\nb\n").Commit("misc")
+	r.Write("misc.txt", "a\nc\n").Commit("misc2")
+	return r
+}
+
+func TestHotspotsPlainOutput(t *testing.T) {
+	r := hotspotRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("output:\n%s", out)
+	}
+	if !strings.Contains(lines[0], "3×") || !strings.Contains(lines[0], "svc/limits.txt:2") || !strings.HasSuffix(lines[0], "max = 3") {
+		t.Errorf("first line: %q", lines[0])
+	}
+	if !strings.Contains(lines[1], "2×") || !strings.Contains(lines[1], "misc.txt:2") {
+		t.Errorf("second line: %q", lines[1])
+	}
+}
+
+func TestHotspotsPathAndLimitAndJSON(t *testing.T) {
+	r := hotspotRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 1, JSON: true, Targets: []string{"misc.txt"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc hotspotsJSON
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if doc.SchemaVersion != 1 || len(doc.Hotspots) != 1 || doc.Hotspots[0].File != "misc.txt" || doc.Hotspots[0].Changes != 2 || doc.Skipped == nil {
+		t.Fatalf("doc = %+v", doc)
+	}
+}
+
+func TestHotspotsEmptyHistory(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("a.txt", "x\n").Commit("one")
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 5})
+	if err != nil || !strings.Contains(out, "No line has been rewritten") {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+	out, _, err = runIn(t, r.Dir(), options{Hotspots: true, Limit: 5, JSON: true})
+	if err != nil || !strings.Contains(out, `"hotspots": []`) {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+}
+
+func TestHotspotsFlagValidation(t *testing.T) {
+	for _, args := range [][]string{
+		{"--hotspots", "--pr", "3"},
+		{"--hotspots", "--fn", "x"},
+		{"--hotspots", "--raw"},
+		{"--hotspots", "--limit", "0"},
+		{"--hotspots", "--since", "yesterday"},
+	} {
+		var so, se bytes.Buffer
+		cmd := newRootCmd(&so, &se, func(_ io.Writer, _ *options) error { return nil })
+		cmd.SetArgs(args)
+		err := cmd.Execute()
+		var ue *usageError
+		if !errors.As(err, &ue) {
+			t.Errorf("%v: err = %v, want usage error", args, err)
+		}
+	}
+	var so, se bytes.Buffer
+	called := false
+	cmd := newRootCmd(&so, &se, func(_ io.Writer, o *options) error { called = o.Hotspots && o.Limit == 20; return nil })
+	cmd.SetArgs([]string{"--hotspots"})
+	if err := cmd.Execute(); err != nil || !called {
+		t.Fatalf("err=%v called=%v", err, called)
+	}
+}
+
+func TestHotspotsOutsideRepoPath(t *testing.T) {
+	r := hotspotRepo(t)
+	_, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 5, Targets: []string{"../elsewhere"}})
+	var ue *usageError
+	if !errors.As(err, &ue) {
+		t.Fatalf("err = %v, want usage error", err)
+	}
+}

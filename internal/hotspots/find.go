@@ -1,0 +1,170 @@
+package hotspots
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/arinjaysaxena/git-why/internal/gitx"
+)
+
+// Options controls a hotspot search.
+type Options struct {
+	// Paths restricts the search to these pathspecs; empty means the whole repository.
+	Paths []string
+	// Since ignores revisions made before this time; zero counts all history.
+	Since time.Time
+	// Limit is the maximum number of hotspots returned; values below 1 mean 20.
+	Limit int
+	// MinChanges is the smallest revision count worth reporting; below 2 means 2.
+	MinChanges int
+}
+
+// Hotspot is a run of adjacent lines that share a revision count.
+type Hotspot struct {
+	File    string `json:"file"`
+	Start   int    `json:"start"`
+	End     int    `json:"end"`
+	Changes int    `json:"changes"`
+	// Text is the first non-blank line of the run, trimmed.
+	Text string `json:"text"`
+}
+
+// Result is the outcome of a search.
+type Result struct {
+	Hotspots []Hotspot
+	// Skipped lists files whose replayed line count disagreed with HEAD
+	// (unusual encodings or line endings) and so could not be trusted.
+	Skipped []string
+}
+
+const logFormat = "--format=%x00commit %H %ct"
+
+// Find replays the first-parent history of HEAD and returns the lines that
+// were rewritten most often, most-changed first.
+func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
+	if o.Limit < 1 {
+		o.Limit = 20
+	}
+	if o.MinChanges < 2 {
+		o.MinChanges = 2
+	}
+	args := []string{
+		"-c", "core.quotepath=off", "log", "--first-parent", "-m", "--reverse",
+		"--patch", "--unified=0", "--find-renames", "--no-color", "--no-ext-diff", "--no-textconv",
+		logFormat, "HEAD", "--",
+	}
+	args = append(args, o.Paths...)
+	out, err := git.Run(ctx, args...)
+	if err != nil {
+		return Result{}, err
+	}
+	counts, err := Replay(strings.NewReader(out), o.Since)
+	if err != nil {
+		return Result{}, err
+	}
+
+	files := make([]string, 0, len(counts))
+	for f := range counts {
+		files = append(files, f)
+	}
+	sort.Strings(files)
+
+	var res Result
+	for _, f := range files {
+		lines := counts[f]
+		if peak(lines) < o.MinChanges {
+			continue
+		}
+		body, err := git.ShowFile(ctx, "HEAD", f)
+		if err != nil {
+			continue // not in HEAD (deleted by a later commit outside the first-parent view)
+		}
+		text := splitLines(body)
+		if len(text) != len(lines) {
+			res.Skipped = append(res.Skipped, f)
+			continue
+		}
+		res.Hotspots = append(res.Hotspots, runs(f, lines, text, o.MinChanges)...)
+	}
+	sort.SliceStable(res.Hotspots, func(i, j int) bool {
+		a, b := res.Hotspots[i], res.Hotspots[j]
+		if a.Changes != b.Changes {
+			return a.Changes > b.Changes
+		}
+		if la, lb := a.End-a.Start, b.End-b.Start; la != lb {
+			return la > lb
+		}
+		if a.File != b.File {
+			return a.File < b.File
+		}
+		return a.Start < b.Start
+	})
+	if len(res.Hotspots) > o.Limit {
+		res.Hotspots = res.Hotspots[:o.Limit]
+	}
+	return res, nil
+}
+
+func peak(lines []int) int {
+	m := 0
+	for _, v := range lines {
+		m = max(m, v)
+	}
+	return m
+}
+
+func splitLines(body string) []string {
+	if body == "" {
+		return nil
+	}
+	body = strings.TrimSuffix(body, "\n")
+	return strings.Split(strings.TrimSuffix(strings.ReplaceAll(body, "\r\n", "\n"), "\r"), "\n")
+}
+
+// runs groups adjacent lines with equal counts, skipping lines that carry no
+// meaning on their own (blank lines and lone braces or punctuation).
+func runs(file string, counts []int, text []string, floor int) []Hotspot {
+	var out []Hotspot
+	var cur *Hotspot
+	flush := func() {
+		if cur != nil {
+			out = append(out, *cur)
+			cur = nil
+		}
+	}
+	for i, c := range counts {
+		if c < floor || trivial(text[i]) {
+			flush()
+			continue
+		}
+		if cur != nil && cur.Changes == c && cur.End == i {
+			cur.End = i + 1
+			continue
+		}
+		flush()
+		cur = &Hotspot{File: file, Start: i + 1, End: i + 1, Changes: c, Text: strings.TrimSpace(text[i])}
+	}
+	flush()
+	return out
+}
+
+func trivial(s string) bool {
+	for _, r := range s {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// Describe formats a hotspot as "file:start-end".
+func (h Hotspot) Describe() string {
+	if h.Start == h.End {
+		return fmt.Sprintf("%s:%d", h.File, h.Start)
+	}
+	return fmt.Sprintf("%s:%d-%d", h.File, h.Start, h.End)
+}

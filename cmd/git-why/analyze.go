@@ -47,6 +47,9 @@ func analyzeIn(ctx context.Context, cwd string, out io.Writer, o *options) error
 	if err != nil {
 		return fmt.Errorf("%s is not inside a git repository", cwd)
 	}
+	if o.Hotspots {
+		return runHotspots(ctx, top, cwd, out, o, notice)
+	}
 	var tgt target.Target
 	if o.PR == 0 {
 		if tgt, err = target.Parse(o.Targets[0], o.Fn); err != nil {

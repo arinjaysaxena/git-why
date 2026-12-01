@@ -55,10 +55,13 @@ git why internal/queue/queue.go#retry        # same, symbol syntax
 git why internal/queue/queue.go:42 --raw     # evidence timeline only: no model
 git why internal/queue/queue.go:42 --json    # machine-readable evidence graph
 git why --pr 123                             # explain a pull request from the history of the code it replaced
+git why --hotspots [path...]                 # the lines rewritten most often in the repository
 git why cache stats | clear                  # manage the on-disk cache
 ```
 
 Flags: `--markdown` (the evidence timeline as markdown for pull requests and docs, no model), `--depth N` (commits to walk, default 8, or 3 when GitHub is queried without a token unless you pass it), `--since DATE`, `--no-network`, `--no-cache`, `--explain`, `--model NAME`, `--base-url URL`.
+
+`--hotspots` replaces the target with a scan of the whole repository (or of the paths you list). It replays the first-parent history and counts, for every line that exists today, how many commits rewrote it, then lists the runs of lines with the highest counts, with `--limit N` (default 20) and `--since DATE` to restrict the window. It uses local history only, so it needs no token or network, and `--json` prints `{schemaVersion, hotspots, skipped}` (see [docs/json.md](docs/json.md#--hotspots-output)). Feed a line from the list to `git why <file>:<line>` to see the reasons behind the churn.
 
 `--pr <number>` takes a pull request (GitHub) or merge request (GitLab) instead of a target. It diffs the pull request against its merge base, picks every block of old lines the change rewrites or removes, and prints the decision history of each block as of the base. Pure insertions, new files, binaries, lockfiles, generated or vendored files and whitespace-only edits are listed under "Not explained". The pull request's commits must be in the clone (`git fetch origin pull/123/head`); a squash-merged pull request whose head is missing falls back to its merge commit. It needs the forge, so it cannot be combined with `--no-network`; there is no model write-up for a whole pull request, but `--json` and `--markdown` work (see [docs/json.md](docs/json.md#--pr-output)).
 

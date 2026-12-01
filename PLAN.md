@@ -63,6 +63,6 @@ Rules for v1:
 - [x] `git why --pr <n>`: explain every non-trivial change in a PR from its history
 - [ ] VS Code extension that renders `--json` as a hover card
 - [ ] Interactive TUI (bubbletea) to browse the evidence graph
-- [ ] Batch mode: `git why --hotspots` lists the most-discussed lines in a repo
+- [x] Batch mode: `git why --hotspots` lists the most-rewritten lines in a repo (local history; review-thread weighting is a follow-up)
 - [ ] Offline issue mirror: sync PRs and issues once, then fully offline
 - [ ] Benchmarks on large repositories and history-walk caching

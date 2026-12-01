@@ -39,7 +39,11 @@ type options struct {
 	NoNetwork bool
 	Explain   bool
 	// PR is the pull request (merge request) number to explain; zero when unset.
-	PR        int
+	PR int
+	// Hotspots lists the most rewritten lines instead of explaining a target.
+	Hotspots bool
+	// Limit caps the number of hotspots listed.
+	Limit     int
 	NoCache   bool
 	ModelName string
 	BaseURL   string
@@ -66,6 +70,24 @@ func (o *options) validate() error {
 	}
 	if formats > 1 {
 		return usagef("--raw, --json and --markdown cannot be combined")
+	}
+	if o.Hotspots {
+		switch {
+		case o.PR > 0 || o.Fn != "":
+			return usagef("--hotspots scans the whole repository and cannot be combined with --pr or --fn")
+		case o.Raw || o.Markdown:
+			return usagef("--hotspots prints a plain list; only --json is available as another format")
+		case o.Limit < 1:
+			return usagef("--limit must be at least 1, got %d", o.Limit)
+		}
+		if o.Since != "" {
+			t, err := parseSince(o.Since)
+			if err != nil {
+				return usagef("--since: %v", err)
+			}
+			o.SinceTime = t
+		}
+		return nil
 	}
 	if o.PR < 0 {
 		return usagef("--pr must be a positive number, got %d", o.PR)
@@ -116,7 +138,7 @@ type analyzeFunc func(out io.Writer, o *options) error
 func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	o := &options{}
 	cmd := &cobra.Command{
-		Use:   "git-why <file>:<line>[-<end>] | <file>#<Symbol> | <file> --fn <name> | --pr <number>",
+		Use:   "git-why <file>:<line>[-<end>] | <file>#<Symbol> | <file> --fn <name> | --pr <number> | --hotspots [path...]",
 		Short: "Explain why a line of code looks the way it does",
 		Long: "git-why reconstructs the decision history behind a line or function: the commits that\n" +
 			"shaped it, the pull requests and issues behind them, and the review discussion.\n" +
@@ -152,6 +174,8 @@ func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	f.StringVar(&o.ModelName, "model", "", "model name for the write-up (overrides GIT_WHY_MODEL)")
 	f.StringVar(&o.BaseURL, "base-url", "", "OpenAI-compatible base URL (overrides GIT_WHY_BASE_URL)")
 	f.IntVar(&o.PR, "pr", 0, "explain every non-trivial change of this pull request (merge request) from the history of the code it replaced")
+	f.BoolVar(&o.Hotspots, "hotspots", false, "list the lines rewritten most often in the repository (local history only; arguments restrict it to paths)")
+	f.IntVar(&o.Limit, "limit", defaultHotspotLimit, "maximum number of lines listed by --hotspots")
 	f.BoolVar(&o.Explain, "explain", false, "show relevance scores (debugging)")
 	return cmd
 }

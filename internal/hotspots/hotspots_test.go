@@ -1,0 +1,177 @@
+package hotspots
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/arinjaysaxena/git-why/internal/gitx"
+	"github.com/arinjaysaxena/git-why/internal/testrepo"
+)
+
+func TestApplyHunk(t *testing.T) {
+	tests := []struct {
+		name       string
+		in         []int
+		a, b, d, w int
+		want       []int
+	}{
+		{"insert after line one", []int{1, 1}, 2, 0, 2, 1, []int{1, 1, 1, 1}},
+		{"insert at top", []int{1, 1}, 1, 0, 1, 1, []int{1, 1, 1}},
+		{"replace keeps max plus one", []int{1, 3, 1}, 2, 1, 1, 1, []int{1, 4, 1}},
+		{"delete line two", []int{1, 2, 3}, 1, 1, 0, 1, []int{1, 3}},
+		{"grow", []int{2}, 1, 1, 3, 1, []int{3, 3, 3}},
+		{"outside window adds nothing", []int{2}, 1, 1, 1, 0, []int{2}},
+		{"pads short slice", nil, 4, 0, 1, 1, []int{0, 0, 0, 1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := applyHunk(append([]int(nil), tt.in...), tt.a, tt.b, tt.d, tt.w)
+			if !equal(got, tt.want) {
+				t.Fatalf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func equal(a, b []int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestParseHunkHeader(t *testing.T) {
+	a, b, c, d, err := parseHunkHeader("@@ -12,3 +14 @@ func x()")
+	if err != nil || a != 12 || b != 3 || c != 14 || d != 1 {
+		t.Fatalf("got %d %d %d %d %v", a, b, c, d, err)
+	}
+	for _, bad := range []string{"@@ nonsense", "@@ -x +1 @@", "@@ -1 +1,y @@"} {
+		if _, _, _, _, err := parseHunkHeader(bad); err == nil {
+			t.Errorf("%q: expected an error", bad)
+		}
+	}
+}
+
+func TestReplayIgnoresHunkBodyThatLooksLikeHeaders(t *testing.T) {
+	patch := "\x00commit aaa 100\n" +
+		"diff --git a/f b/f\nnew file mode 100644\n--- /dev/null\n+++ b/f\n@@ -0,0 +1,2 @@\n+x\n+y\n" +
+		"\x00commit bbb 200\n" +
+		"diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n--- a/f looks like a header\n+++ b/f also\n"
+	got, err := Replay(strings.NewReader(patch), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !equal(got["f"], []int{2, 1}) {
+		t.Fatalf("got %v", got["f"])
+	}
+}
+
+func TestReplayRenameAndDelete(t *testing.T) {
+	patch := "\x00commit a 1\ndiff --git a/o b/o\nnew file mode 100644\n--- /dev/null\n+++ b/o\n@@ -0,0 +1 @@\n+x\n" +
+		"\x00commit b 2\ndiff --git a/o b/n\nsimilarity index 100%\nrename from o\nrename to n\n" +
+		"\x00commit c 3\ndiff --git a/n b/n\n--- a/n\n+++ b/n\n@@ -1 +1 @@\n-x\n+y\n" +
+		"\x00commit d 4\ndiff --git a/gone b/gone\ndeleted file mode 100644\n--- a/gone\n+++ /dev/null\n@@ -1 +0,0 @@\n-z\n"
+	got, err := Replay(strings.NewReader(patch), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["o"]; ok {
+		t.Error("old path should be gone after the rename")
+	}
+	if !equal(got["n"], []int{2}) {
+		t.Fatalf("got %v", got["n"])
+	}
+}
+
+func TestFindRealHistory(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("app.txt", "alpha\nretries = 1\nomega\n").Commit("one")
+	r.Write("app.txt", "alpha\nretries = 2\nomega\n").Commit("two")
+	r.Write("app.txt", "intro\nalpha\nretries = 3\nomega\n").Commit("three")
+	r.Move("app.txt", "cfg/app.txt").Commit("move")
+	r.Write("cfg/app.txt", "intro\nalpha\nretries = 5\nomega\n").Commit("four")
+	r.Write("other.txt", "once\n").Commit("other")
+
+	res, err := Find(context.Background(), gitx.New(r.Dir()), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Hotspots) != 1 {
+		t.Fatalf("hotspots = %+v", res.Hotspots)
+	}
+	h := res.Hotspots[0]
+	if h.File != "cfg/app.txt" || h.Start != 3 || h.End != 3 || h.Changes != 4 || h.Text != "retries = 5" {
+		t.Fatalf("hotspot = %+v", h)
+	}
+	if h.Describe() != "cfg/app.txt:3" {
+		t.Errorf("Describe = %q", h.Describe())
+	}
+}
+
+func TestFindSinceAndPaths(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("a.txt", "v1\n").Commit("a1")
+	r.Write("a.txt", "v2\n").Commit("a2")
+	r.Write("a.txt", "v3\n").Commit("a3")
+	r.Write("b.txt", "v1\n").Commit("b1")
+	r.Write("b.txt", "v2\n").Commit("b2")
+	git := gitx.New(r.Dir())
+
+	res, err := Find(context.Background(), git, Options{Paths: []string{"b.txt"}})
+	if err != nil || len(res.Hotspots) != 1 || res.Hotspots[0].File != "b.txt" {
+		t.Fatalf("paths: %+v %v", res, err)
+	}
+
+	// testrepo advances one day per commit starting 2024-01-01; since the 4th day only b.txt changes twice.
+	res, err = Find(context.Background(), git, Options{Since: time.Date(2024, 1, 4, 0, 0, 0, 0, time.UTC), MinChanges: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Hotspots) != 1 || res.Hotspots[0].File != "b.txt" || res.Hotspots[0].Changes != 2 {
+		t.Fatalf("since: %+v", res.Hotspots)
+	}
+}
+
+func TestFindFollowsMainlineOverMerges(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("f.txt", "keep\nshared\n").Commit("base")
+	r.Branch("topic")
+	r.Write("f.txt", "keep\nshared topic\n").Commit("topic edit")
+	r.Checkout("main")
+	r.Write("f.txt", "head\nkeep\nshared\n").Commit("main edit")
+	r.Merge("topic", "merge topic")
+
+	res, err := Find(context.Background(), gitx.New(r.Dir()), Options{MinChanges: 2, Limit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Skipped) != 0 {
+		t.Fatalf("skipped = %v", res.Skipped)
+	}
+	for _, h := range res.Hotspots {
+		if h.Text != "shared topic" && h.Text != "shared" {
+			t.Errorf("unexpected hotspot %+v", h)
+		}
+	}
+}
+
+func TestTrivialLinesAreSkipped(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("f.go", "func a() {\n}\n").Commit("1")
+	r.Write("f.go", "func b() {\n}\n// c\n").Commit("2")
+	r.Write("f.go", "func c() {\n}\n// c\n").Commit("3")
+	res, err := Find(context.Background(), gitx.New(r.Dir()), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Hotspots) != 1 || res.Hotspots[0].Text != "func c() {" {
+		t.Fatalf("hotspots = %+v", res.Hotspots)
+	}
+}
