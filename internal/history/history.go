@@ -7,10 +7,13 @@ package history
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
+	"github.com/arinjaysaxena/git-why/internal/cache"
 	"github.com/arinjaysaxena/git-why/internal/gitx"
 )
 
@@ -67,13 +70,68 @@ func (r Result) Paths() []string {
 	return out
 }
 
+// cacheVersion is bumped whenever the Result layout or the walk semantics
+// change, so entries written by an older build are never read back.
+const cacheVersion = "v1"
+
 // Walker traces ranges in one repository.
 type Walker struct {
 	Git *gitx.Client
+	// Cache, when non-nil, remembers finished walks. A commit hash fixes the
+	// whole history behind it, so a walk of the same range from the same
+	// commit can never change and entries need no expiry or revalidation.
+	Cache *cache.Cache
 }
 
-// Walk traces q and returns its history.
+// cacheKey identifies a walk by the commit it starts from, not by the name the
+// caller used, so `HEAD`, a branch and a tag that point at one commit share
+// entries and a new commit starts fresh. The key never contains the repository
+// path: a commit hash is the same history in every clone.
+func cacheKey(sha string, q Query, depth int) string {
+	since := "0"
+	if q.Since != nil {
+		since = strconv.FormatInt(q.Since.Unix(), 10)
+	}
+	return fmt.Sprintf("local/history/%s/%s/%s:%d-%d:d%d:s%s", cacheVersion, sha, q.Path, q.Start, q.End, depth, since)
+}
+
+// Walk traces q and returns its history, from the cache when this exact walk
+// has been done before. Cache problems never fail a walk: an unreadable or
+// undecodable entry is recomputed and a failed write is ignored.
 func (w *Walker) Walk(ctx context.Context, q Query) (Result, error) {
+	if w.Cache == nil || q.Path == "" || q.Start < 1 || q.End < q.Start {
+		return w.walk(ctx, q)
+	}
+	rev := q.Rev
+	if rev == "" {
+		rev = "HEAD"
+	}
+	sha, err := w.Git.RevParse(ctx, rev)
+	if err != nil {
+		return w.walk(ctx, q) // reports the same failure through the uncached path
+	}
+	depth := q.Depth
+	if depth <= 0 {
+		depth = DefaultDepth
+	}
+	key := cacheKey(sha, q, depth)
+	if e, ok := w.Cache.Get(key); ok {
+		var res Result
+		if json.Unmarshal(e.Body, &res) == nil {
+			return res, nil
+		}
+	}
+	res, err := w.walk(ctx, q)
+	if err != nil {
+		return Result{}, err
+	}
+	if body, err := json.Marshal(res); err == nil {
+		_ = w.Cache.Put(key, cache.Entry{Body: body})
+	}
+	return res, nil
+}
+
+func (w *Walker) walk(ctx context.Context, q Query) (Result, error) {
 	if q.Path == "" {
 		return Result{}, errors.New("history: empty path")
 	}
