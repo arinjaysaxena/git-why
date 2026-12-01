@@ -2,7 +2,9 @@ package history_test
 
 import (
 	"context"
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -339,6 +341,28 @@ func TestWalkFollowsFunctionMovedWithinTheFile(t *testing.T) {
 	for _, c := range res.Commits {
 		if c.Subject == "return three" && (len(c.Hunks) != 1 || !reflect.DeepEqual(c.Hunks[0].Added, []string{"\treturn 3"})) {
 			t.Errorf("hunk of the newest commit = %+v", c.Hunks)
+		}
+	}
+}
+
+func BenchmarkWalk(b *testing.B) {
+	r := testrepo.New(b)
+	body := make([]string, 120)
+	for i := range body {
+		body[i] = fmt.Sprintf("line %d", i)
+	}
+	r.Write("f.txt", strings.Join(body, "\n")+"\n").Commit("seed")
+	for c := 0; c < 40; c++ {
+		body[60] = fmt.Sprintf("revision %d", c)
+		body[(c*13)%len(body)+0] = fmt.Sprintf("noise %d", c)
+		r.Write("f.txt", strings.Join(body, "\n")+"\n").Commit(fmt.Sprintf("edit %d", c))
+	}
+	w := &history.Walker{Git: gitx.New(r.Dir())}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		res, err := w.Walk(context.Background(), history.Query{Path: "f.txt", Start: 61, End: 61, Depth: 40})
+		if err != nil || len(res.Commits) == 0 {
+			b.Fatalf("walk: %v (%d commits)", err, len(res.Commits))
 		}
 	}
 }

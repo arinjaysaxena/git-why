@@ -65,4 +65,5 @@ Rules for v1:
 - [ ] Interactive TUI (bubbletea) to browse the evidence graph
 - [x] Batch mode: `git why --hotspots` lists the most-rewritten lines in a repo (local history; review-thread weighting is a follow-up)
 - [ ] Offline issue mirror: sync PRs and issues once, then fully offline
+- [x] Benchmarks for the hotspot replay and history walk (`make bench`); the replay now edits equal-size hunks in place
 - [ ] Benchmarks on large repositories and history-walk caching

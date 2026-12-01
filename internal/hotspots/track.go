@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -177,13 +178,15 @@ func applyHunk(lines []int, c, b, d, weight int) []int {
 	for _, v := range lines[idx : idx+b] {
 		base = max(base, v)
 	}
+	if b == d { // same size: overwrite in place, no reallocation
+		for i := idx; i < idx+d; i++ {
+			lines[i] = base + weight
+		}
+		return lines
+	}
 	repl := make([]int, d)
 	for i := range repl {
 		repl[i] = base + weight
 	}
-	out := make([]int, 0, len(lines)-b+d)
-	out = append(out, lines[:idx]...)
-	out = append(out, repl...)
-	out = append(out, lines[idx+b:]...)
-	return out
+	return slices.Replace(lines, idx, idx+b, repl...)
 }
