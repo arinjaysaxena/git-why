@@ -20,7 +20,7 @@
 | `schemaVersion` | number | Always `1` for this document. |
 | `target` | object | The lines that were explained, after resolving symbols. |
 | `stop` | string | Why the history walk ended: `introduced` (reached the commit that created the lines), `depth` (older history exists; raise `--depth`), `since` (older history excluded by `--since`), `empty` (no commit touched the range). |
-| `online` | boolean | `false` when no forge was consulted (`--no-network`, no usable `origin` remote). |
+| `online` | boolean | `false` when no forge data was used (`--no-network` without a mirror, no usable `origin` remote). With `--no-network` and a synced `git why mirror`, it is `true` and the data comes from the local copy. |
 | `notices` | string[] | Degradations such as a rate-limited forge. Never `null`. |
 | `graph` | object | The pruned evidence graph. |
 | `ranking` | object[] | Present only with `--explain`: every node's score, breakdown and pruning decision, best first. |

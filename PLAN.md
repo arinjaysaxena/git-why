@@ -64,6 +64,6 @@ Rules for v1:
 - [ ] VS Code extension that renders `--json` as a hover card
 - [ ] Interactive TUI (bubbletea) to browse the evidence graph
 - [x] Batch mode: `git why --hotspots` lists the most-rewritten lines in a repo (local history; review-thread weighting is a follow-up)
-- [ ] Offline issue mirror: sync PRs and issues once, then fully offline
+- [x] Offline issue mirror: `git why mirror sync` stores PRs, review threads and issues once; `--no-network` then answers from it
 - [x] Benchmarks for the hotspot replay and history walk (`make bench`); the replay now edits equal-size hunks in place
 - [ ] Benchmarks on large repositories and history-walk caching

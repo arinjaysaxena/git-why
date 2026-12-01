@@ -57,6 +57,7 @@ git why internal/queue/queue.go:42 --json    # machine-readable evidence graph
 git why --pr 123                             # explain a pull request from the history of the code it replaced
 git why --hotspots [path...]                 # the lines rewritten most often in the repository
 git why cache stats | clear                  # manage the on-disk cache
+git why mirror sync | stats | clear          # keep a local copy of PRs and issues for offline use
 ```
 
 Flags: `--markdown` (the evidence timeline as markdown for pull requests and docs, no model), `--depth N` (commits to walk, default 8, or 3 when GitHub is queried without a token unless you pass it), `--since DATE`, `--no-network`, `--no-cache`, `--explain`, `--model NAME`, `--base-url URL`.
@@ -90,7 +91,7 @@ If the forge is unreachable, rate limited or rejects the token, git-why prints a
 3. **Rank.** Everything becomes an evidence graph of commits, PRs, issues and review comments. Nodes are scored by how much of the range their hunk touches, recency, review comments on the exact lines, identifiers shared with the code, and maintainer authorship; low scorers are pruned. `--explain` prints the scores.
 4. **Narrate.** The ranked evidence, with stable IDs (`C1`, `PR2`, `I1`, `R3`), goes to the model. Every returned sentence must cite an ID that exists; uncited sentences are dropped. If no model answers, or nothing grounded remains, git-why prints the raw timeline instead.
 
-Without a token it still works, with lower rate limits, no review threads and a default walk of 3 commits (pass `--depth` to override); `--no-network` skips GitHub entirely. Each degradation is reported as a notice on stderr.
+Without a token it still works, with lower rate limits, no review threads and a default walk of 3 commits (pass `--depth` to override); `--no-network` skips GitHub entirely. To keep the pull requests, review threads and issues available offline, run `git why mirror sync` once (it is incremental and resumes after a rate limit; `--limit N` sets how many of the newest commits to cover, `--refresh` refetches); afterwards `--no-network` answers from that copy and says when it was synced. The mirror is stored per repository under the cache directory. Each degradation is reported as a notice on stderr.
 
 ## Development
 
