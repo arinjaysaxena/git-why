@@ -1,0 +1,10 @@
+**Why** `internal/retry/backoff.go:4`
+
+- Introduced by PR #640 Add exponential backoff (`@sam`, 2024-01-02)
+- Last changed by PR #812 Cap retries (`@maya`, 2024-01-03)
+- Issue #799 Retry storms during the March 9 outage (closed)
+
+> 3 is arbitrary but matches the load balancer's 10s timeout window
+> — `@dev-lee` on `internal/retry/backoff.go:4`
+
+_2 commits · 2 PRs · 1 issue · 1 review comment_

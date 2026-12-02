@@ -236,6 +236,25 @@ func TestAnalyzeMarkdownNeedsNoModelAndStaysQuiet(t *testing.T) {
 	}
 }
 
+func TestAnalyzeHoverIsACompactCardAndStaysQuiet(t *testing.T) {
+	s := pipelinetest.NewRetry(t)
+	out, errOut, err := runIn(t, s.Repo.Dir(), options{Hover: true, Targets: []string{s.Path + ":4"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"**Why** `internal/retry/backoff.go:4`", "- Introduced in commit", "Add exponential backoff", "- Last changed in commit", "Cap retries to avoid thundering herd"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "```") {
+		t.Errorf("a hover card carries no code block:\n%s", out)
+	}
+	if errOut != "" {
+		t.Errorf("hover must not try to reach a model or print notices offline, got %q", errOut)
+	}
+}
+
 func historyEntries(t *testing.T, dir string) int {
 	t.Helper()
 	st, err := cache.Open(dir).Stats()

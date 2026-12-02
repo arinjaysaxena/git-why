@@ -32,6 +32,7 @@ type options struct {
 	Raw      bool
 	JSON     bool
 	Markdown bool
+	Hover    bool
 	Depth    int
 	// DepthSet reports that --depth was given explicitly, which disables the lower default without a token.
 	DepthSet  bool
@@ -71,18 +72,18 @@ type options struct {
 // validate checks flag combinations and parses derived values.
 func (o *options) validate() error {
 	formats := 0
-	for _, on := range []bool{o.Raw, o.JSON, o.Markdown} {
+	for _, on := range []bool{o.Raw, o.JSON, o.Markdown, o.Hover} {
 		if on {
 			formats++
 		}
 	}
 	if formats > 1 {
-		return usagef("--raw, --json and --markdown cannot be combined")
+		return usagef("--raw, --json, --markdown and --hover cannot be combined")
 	}
 	if o.TUI {
 		switch {
-		case o.Raw || o.JSON || o.Markdown:
-			return usagef("--tui is interactive and cannot be combined with --raw, --json or --markdown")
+		case o.Raw || o.JSON || o.Markdown || o.Hover:
+			return usagef("--tui is interactive and cannot be combined with --raw, --json, --markdown or --hover")
 		case o.Hotspots || o.PR > 0:
 			return usagef("--tui browses the evidence of one target and cannot be combined with --hotspots or --pr")
 		}
@@ -96,7 +97,7 @@ func (o *options) validate() error {
 			return usagef("--min-changes must be at least 2, got %d", o.MinChanges)
 		case o.PR > 0 || o.Fn != "":
 			return usagef("--hotspots scans the whole repository and cannot be combined with --pr or --fn")
-		case o.Raw || o.Markdown:
+		case o.Raw || o.Markdown || o.Hover:
 			return usagef("--hotspots prints a plain list; only --json is available as another format")
 		case o.Limit < 1:
 			return usagef("--limit must be at least 1, got %d", o.Limit)
@@ -115,6 +116,8 @@ func (o *options) validate() error {
 	}
 	if o.PR > 0 {
 		switch {
+		case o.Hover:
+			return usagef("--hover describes one target and cannot be combined with --pr")
 		case len(o.Targets) > 0 || o.Fn != "":
 			return usagef("--pr explains a whole pull request and cannot be combined with a target or --fn")
 		case o.NoNetwork:
@@ -187,6 +190,7 @@ func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	f.StringVar(&o.Fn, "fn", "", "analyze the function, method or type with this name")
 	f.BoolVar(&o.Raw, "raw", false, "print the evidence timeline only, without a model")
 	f.BoolVar(&o.Markdown, "markdown", false, "print the evidence timeline as markdown, without a model")
+	f.BoolVar(&o.Hover, "hover", false, "print a compact markdown card (origin, last change, issues, top review remarks) for editor hovers")
 	f.BoolVar(&o.JSON, "json", false, "print the evidence graph as JSON")
 	f.IntVar(&o.Depth, "depth", defaultDepth, "maximum number of commits to walk")
 	f.StringVar(&o.Since, "since", "", "ignore history older than this date (YYYY-MM-DD)")

@@ -1,0 +1,6 @@
+**Why** `internal/retry/backoff.go:4`
+
+- Introduced in commit `SHAA....` Add exponential backoff (#640) (`Sam Lee`, 2024-01-02)
+- Last changed in commit `SHAB....` Cap retries to avoid thundering herd (#812) (`Maya Roy`, 2024-01-03)
+
+_2 commits · 0 PRs · 0 issues · 0 review comments_

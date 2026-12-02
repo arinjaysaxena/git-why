@@ -108,6 +108,8 @@ func analyzeIn(ctx context.Context, cwd string, out io.Writer, o *options) error
 		return browse(ctx, out, res, o)
 	case o.JSON:
 		return render.JSON(out, res, o.Explain)
+	case o.Hover:
+		return render.Hover(out, res)
 	case o.Markdown:
 		if err := render.Markdown(out, res); err != nil {
 			return err
