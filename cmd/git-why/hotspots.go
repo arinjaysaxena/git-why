@@ -31,7 +31,9 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 		}
 		paths = append(paths, rel)
 	}
-	res, err := hotspots.Find(ctx, gitx.New(top), hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit})
+	git := gitx.New(top)
+	threads := mirrorThreads(ctx, git, o.hooks)
+	res, err := hotspots.Find(ctx, git, hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, Threads: threads})
 	if err != nil {
 		return err
 	}
@@ -63,9 +65,44 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 		if r := []rune(text); len(r) > 72 {
 			text = string(r[:71]) + "…"
 		}
-		if _, err := fmt.Fprintf(out, "%3d×  %-*s  %s\n", h.Changes, width, h.Describe(), text); err != nil {
+		note := ""
+		if h.ReviewThreads > 0 {
+			note = fmt.Sprintf("  [%s]", count(h.ReviewThreads, "review thread", "review threads"))
+		}
+		if _, err := fmt.Fprintf(out, "%3d×  %-*s  %s%s\n", h.Changes, width, h.Describe(), text, note); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// mirrorThreads returns the review threads of the offline mirror, if one was synced, as hotspot weights.
+func mirrorThreads(ctx context.Context, g *gitx.Client, hooks *forgeHooks) []hotspots.Thread {
+	var getenv func(string) string
+	if hooks != nil {
+		getenv = hooks.getenv
+	}
+	om, err := openMirrorStore(ctx, g, getenv)
+	if err != nil {
+		return nil
+	}
+	if _, ok, err := om.store.Meta(); err != nil || !ok {
+		return nil
+	}
+	stored, err := om.store.ReviewThreads()
+	if err != nil {
+		return nil
+	}
+	out := make([]hotspots.Thread, len(stored))
+	for i, t := range stored {
+		out[i] = hotspots.Thread{File: t.Path, Start: t.Start, End: t.End}
+	}
+	return out
+}
+
+func count(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }

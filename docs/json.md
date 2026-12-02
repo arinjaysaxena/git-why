@@ -110,10 +110,10 @@ Each region is a block of old lines the pull request rewrites or removes, number
 {
   "schemaVersion": 1,
   "hotspots": [
-    { "file": "svc/limits.go", "start": 12, "end": 12, "changes": 5, "text": "maxAttempts := 3" }
+    { "file": "svc/limits.go", "start": 12, "end": 12, "changes": 5, "text": "maxAttempts := 3", "reviewThreads": 2 }
   ],
   "skipped": []
 }
 ```
 
-`changes` is the number of commits on the first-parent history that rewrote the lines `start` to `end` (1-based, as of HEAD); adjacent lines with the same count form one entry. Blank lines and lines without letters or digits are never listed. `skipped` names files whose replayed line count disagreed with HEAD and were left out. Hotspots are sorted by `changes`, then by run length.
+`changes` is the number of commits on the first-parent history that rewrote the lines `start` to `end` (1-based, as of HEAD); adjacent lines with the same count form one entry. Blank lines and lines without letters or digits are never listed. `skipped` names files whose replayed line count disagreed with HEAD and were left out. `reviewThreads` is present only when an offline mirror (`git why mirror sync`) holds review threads anchored on those lines. Hotspots are sorted by `changes`, then by `reviewThreads`, then by run length.

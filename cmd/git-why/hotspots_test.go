@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -101,4 +103,44 @@ func TestHotspotsOutsideRepoPath(t *testing.T) {
 	if !errors.As(err, &ue) {
 		t.Fatalf("err = %v, want usage error", err)
 	}
+}
+
+func TestHotspotsCountReviewThreadsFromTheMirror(t *testing.T) {
+	s := mirrorRepo(t)
+	// Rewrite the capped line once more so it qualifies as a hotspot.
+	s.Repo.Write(s.Path, strings.Replace(mustRead(t, s.Repo.Dir(), s.Path), "maxAttempts := 3", "maxAttempts := 5", 1)).Commit("raise cap")
+
+	plain, _, err := runIn(t, s.Repo.Dir(), options{Hotspots: true, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plain, "review thread") {
+		t.Fatalf("no mirror yet, but output mentions threads:\n%s", plain)
+	}
+	if _, err := syncMirror(t, s, s.Fake, mirrorSyncOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := runIn(t, s.Repo.Dir(), options{Hotspots: true, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "maxAttempts := 5  [1 review thread]") {
+		t.Errorf("output lacks the thread count:\n%s", out)
+	}
+	js, _, err := runIn(t, s.Repo.Dir(), options{Hotspots: true, Limit: 10, JSON: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(js, `"reviewThreads": 1`) {
+		t.Errorf("json lacks reviewThreads:\n%s", js)
+	}
+}
+
+func mustRead(t *testing.T, dir, rel string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

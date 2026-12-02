@@ -221,3 +221,47 @@ func TestDirForSeparatesRepositoriesAndSanitisesNames(t *testing.T) {
 }
 
 func contains(s, sub string) bool { return strings.Contains(s, sub) }
+
+func TestReviewThreadsKeepsOnlyCurrentAnchors(t *testing.T) {
+	s := mirror.Open(t.TempDir())
+	put := func(n int, threads ...forge.ReviewThread) {
+		t.Helper()
+		if err := s.PutPull(mirror.Pull{Details: forge.PullRequestDetails{PullRequest: forge.PullRequest{Number: n}, Threads: threads}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(7,
+		forge.ReviewThread{Path: "a.go", Line: 10},
+		forge.ReviewThread{Path: "a.go", Line: 20, StartLine: 15},
+		forge.ReviewThread{Path: "a.go", Line: 30, StartLine: 40}, // inverted range falls back to the line
+		forge.ReviewThread{Path: "a.go", Line: 5, Outdated: true},
+		forge.ReviewThread{Path: "a.go", Line: 0, OriginalLine: 9},
+		forge.ReviewThread{Path: "", Line: 3},
+	)
+	put(2, forge.ReviewThread{Path: "b.go", Line: 1})
+	got, err := s.ReviewThreads()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []mirror.ReviewThread{
+		{Pull: 2, Path: "b.go", Start: 1, End: 1},
+		{Pull: 7, Path: "a.go", Start: 10, End: 10},
+		{Pull: 7, Path: "a.go", Start: 15, End: 20},
+		{Pull: 7, Path: "a.go", Start: 30, End: 30},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("thread %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+func TestReviewThreadsEmptyStore(t *testing.T) {
+	got, err := mirror.Open(t.TempDir()).ReviewThreads()
+	if err != nil || len(got) != 0 {
+		t.Fatalf("%v %v", got, err)
+	}
+}

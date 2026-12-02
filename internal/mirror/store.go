@@ -199,3 +199,41 @@ func (s *Store) Clear() (int, error) {
 	}
 	return n, nil
 }
+
+// ReviewThread is a stored review thread with the pull request it belongs to.
+type ReviewThread struct {
+	Pull       int
+	Path       string
+	Start, End int
+}
+
+// ReviewThreads lists the stored review threads that are still anchored to the current version of a file: threads
+// marked outdated, or without a current line, are left out because their line numbers describe code that no longer
+// exists. Line numbers are those of the pull request head, so they can drift from HEAD for old pull requests.
+func (s *Store) ReviewThreads() ([]ReviewThread, error) {
+	numbers, err := s.Numbers("pulls")
+	if err != nil {
+		return nil, err
+	}
+	var out []ReviewThread
+	for _, n := range numbers {
+		p, ok, err := s.Pull(n)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		for _, t := range p.Details.Threads {
+			if t.Outdated || t.Line <= 0 || t.Path == "" {
+				continue
+			}
+			start := t.StartLine
+			if start <= 0 || start > t.Line {
+				start = t.Line
+			}
+			out = append(out, ReviewThread{Pull: n, Path: t.Path, Start: start, End: t.Line})
+		}
+	}
+	return out, nil
+}

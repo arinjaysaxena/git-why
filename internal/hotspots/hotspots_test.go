@@ -175,3 +175,61 @@ func TestTrivialLinesAreSkipped(t *testing.T) {
 		t.Fatalf("hotspots = %+v", res.Hotspots)
 	}
 }
+
+func TestCountThreadsOverlap(t *testing.T) {
+	h := Hotspot{File: "a.go", Start: 5, End: 8}
+	tests := []struct {
+		name    string
+		threads []Thread
+		want    int
+	}{
+		{"none", nil, 0},
+		{"inside", []Thread{{"a.go", 6, 6}}, 1},
+		{"touches the first line", []Thread{{"a.go", 3, 5}}, 1},
+		{"touches the last line", []Thread{{"a.go", 8, 12}}, 1},
+		{"just before", []Thread{{"a.go", 1, 4}}, 0},
+		{"just after", []Thread{{"a.go", 9, 9}}, 0},
+		{"other file", []Thread{{"b.go", 6, 6}}, 0},
+		{"two threads", []Thread{{"a.go", 5, 5}, {"a.go", 7, 7}, {"a.go", 20, 20}}, 2},
+	}
+	for _, tt := range tests {
+		if got := countThreads(h, tt.threads); got != tt.want {
+			t.Errorf("%s: got %d, want %d", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestFindWeighsReviewThreadsAndBreaksTies(t *testing.T) {
+	r := testrepo.New(t)
+	// Both files have one line rewritten twice; a.txt sorts first on the file name alone.
+	r.Write("a.txt", "alpha 1\n").Commit("a1")
+	r.Write("a.txt", "alpha 2\n").Commit("a2")
+	r.Write("b.txt", "beta 1\n").Commit("b1")
+	r.Write("b.txt", "beta 2\n").Commit("b2")
+	git := gitx.New(r.Dir())
+
+	plain, err := Find(context.Background(), git, Options{})
+	if err != nil || len(plain.Hotspots) != 2 || plain.Hotspots[0].File != "a.txt" || plain.Hotspots[0].ReviewThreads != 0 {
+		t.Fatalf("plain = %+v %v", plain.Hotspots, err)
+	}
+	res, err := Find(context.Background(), git, Options{Threads: []Thread{{"b.txt", 1, 1}, {"b.txt", 1, 1}, {"a.txt", 9, 9}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Hotspots) != 2 || res.Hotspots[0].File != "b.txt" || res.Hotspots[0].ReviewThreads != 2 || res.Hotspots[1].ReviewThreads != 0 {
+		t.Fatalf("weighted = %+v", res.Hotspots)
+	}
+}
+
+func TestFindChangesOutrankReviewThreads(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("a.txt", "v1\n").Commit("a1")
+	r.Write("a.txt", "v2\n").Commit("a2")
+	r.Write("a.txt", "v3\n").Commit("a3")
+	r.Write("b.txt", "v1\n").Commit("b1")
+	r.Write("b.txt", "v2\n").Commit("b2")
+	res, err := Find(context.Background(), gitx.New(r.Dir()), Options{Threads: []Thread{{"b.txt", 1, 1}}})
+	if err != nil || res.Hotspots[0].File != "a.txt" {
+		t.Fatalf("%+v %v", res.Hotspots, err)
+	}
+}

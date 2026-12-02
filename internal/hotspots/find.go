@@ -19,6 +19,8 @@ type Options struct {
 	Since time.Time
 	// Limit is the maximum number of hotspots returned; values below 1 mean 20.
 	Limit int
+	// Threads are review threads to count against each hotspot (see Thread).
+	Threads []Thread
 	// MinChanges is the smallest revision count worth reporting; below 2 means 2.
 	MinChanges int
 }
@@ -31,6 +33,25 @@ type Hotspot struct {
 	Changes int    `json:"changes"`
 	// Text is the first non-blank line of the run, trimmed.
 	Text string `json:"text"`
+	// ReviewThreads is how many of Options.Threads sit on these lines. Zero (and omitted from JSON) without threads.
+	ReviewThreads int `json:"reviewThreads,omitempty"`
+}
+
+// Thread is a review thread anchored on lines Start to End (1-based, inclusive) of File.
+type Thread struct {
+	File       string
+	Start, End int
+}
+
+// countThreads returns how many threads overlap h.
+func countThreads(h Hotspot, threads []Thread) int {
+	n := 0
+	for _, t := range threads {
+		if t.File == h.File && t.Start <= h.End && t.End >= h.Start {
+			n++
+		}
+	}
+	return n
 }
 
 // Result is the outcome of a search.
@@ -90,10 +111,18 @@ func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
 		}
 		res.Hotspots = append(res.Hotspots, runs(f, lines, text, o.MinChanges)...)
 	}
+	if len(o.Threads) > 0 {
+		for i := range res.Hotspots {
+			res.Hotspots[i].ReviewThreads = countThreads(res.Hotspots[i], o.Threads)
+		}
+	}
 	sort.SliceStable(res.Hotspots, func(i, j int) bool {
 		a, b := res.Hotspots[i], res.Hotspots[j]
 		if a.Changes != b.Changes {
 			return a.Changes > b.Changes
+		}
+		if a.ReviewThreads != b.ReviewThreads {
+			return a.ReviewThreads > b.ReviewThreads
 		}
 		if la, lb := a.End-a.Start, b.End-b.Start; la != lb {
 			return la > lb
