@@ -115,3 +115,49 @@ func TestModelAndCacheFlagsReachAnalyze(t *testing.T) {
 		t.Errorf("unexpected options: %+v", got)
 	}
 }
+
+func TestParseSince(t *testing.T) {
+	now := time.Date(2026, 3, 31, 10, 30, 0, 0, time.UTC)
+	cases := []struct {
+		in      string
+		want    time.Time
+		wantErr string
+	}{
+		{in: "2024-05-01", want: time.Date(2024, 5, 1, 0, 0, 0, 0, time.UTC)},
+		{in: "2024-05-01T12:00:00Z", want: time.Date(2024, 5, 1, 12, 0, 0, 0, time.UTC)},
+		{in: "90d", want: now.AddDate(0, 0, -90)},
+		{in: "2w", want: time.Date(2026, 3, 17, 10, 30, 0, 0, time.UTC)},
+		{in: "6m", want: now.AddDate(0, -6, 0)},
+		{in: " 1Y ", want: time.Date(2025, 3, 31, 10, 30, 0, 0, time.UTC)},
+		{in: "0d", want: now},
+		{in: "last tuesday", wantErr: "an age such as"},
+		{in: "-3d", wantErr: "an age such as"},
+		{in: "3x", wantErr: "an age such as"},
+		{in: "d", wantErr: "an age such as"},
+		{in: "99999999999999999999d", wantErr: "too large"},
+		{in: "20000d", wantErr: "too large"},
+	}
+	for _, c := range cases {
+		got, err := parseSince(c.in, now)
+		if c.wantErr != "" {
+			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+				t.Errorf("parseSince(%q) error = %v, want one containing %q", c.in, err, c.wantErr)
+			}
+			continue
+		}
+		if err != nil || !got.Equal(c.want) {
+			t.Errorf("parseSince(%q) = %v, %v; want %v", c.in, got, err, c.want)
+		}
+	}
+}
+
+func TestSinceAgeSetsTheWindow(t *testing.T) {
+	o := &options{Depth: defaultDepth, Since: "30d", Targets: []string{"a.go:1"}}
+	before := time.Now()
+	if err := o.validate(); err != nil {
+		t.Fatal(err)
+	}
+	if want := before.AddDate(0, 0, -30); o.SinceTime.Before(want.Add(-time.Second)) || o.SinceTime.After(time.Now().AddDate(0, 0, -30)) {
+		t.Errorf("SinceTime = %v, want about %v", o.SinceTime, want)
+	}
+}

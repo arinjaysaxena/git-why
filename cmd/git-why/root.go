@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -103,7 +106,7 @@ func (o *options) validate() error {
 			return usagef("--limit must be at least 1, got %d", o.Limit)
 		}
 		if o.Since != "" {
-			t, err := parseSince(o.Since)
+			t, err := parseSince(o.Since, time.Now())
 			if err != nil {
 				return usagef("--since: %v", err)
 			}
@@ -128,7 +131,7 @@ func (o *options) validate() error {
 		return usagef("--depth must be at least 1, got %d", o.Depth)
 	}
 	if o.Since != "" {
-		t, err := parseSince(o.Since)
+		t, err := parseSince(o.Since, time.Now())
 		if err != nil {
 			return usagef("--since: %v", err)
 		}
@@ -146,14 +149,34 @@ func (o *options) validate() error {
 	return nil
 }
 
-// parseSince accepts RFC 3339 timestamps and plain YYYY-MM-DD dates.
-func parseSince(s string) (time.Time, error) {
+// relativeSince matches an age such as 90d, 6w, 3m or 2y.
+var relativeSince = regexp.MustCompile(`^([0-9]+)([dwmy])$`)
+
+// parseSince accepts RFC 3339 timestamps, plain YYYY-MM-DD dates and ages relative to now: Nd days, Nw weeks,
+// Nm calendar months and Ny calendar years ("6m" is six months ago).
+func parseSince(s string, now time.Time) (time.Time, error) {
 	for _, layout := range []string{time.RFC3339, "2006-01-02"} {
 		if t, err := time.Parse(layout, s); err == nil {
 			return t, nil
 		}
 	}
-	return time.Time{}, fmt.Errorf("cannot parse %q: use YYYY-MM-DD or RFC 3339", s)
+	if m := relativeSince.FindStringSubmatch(strings.ToLower(strings.TrimSpace(s))); m != nil {
+		n, err := strconv.Atoi(m[1])
+		if err != nil || n > 10000 {
+			return time.Time{}, fmt.Errorf("cannot parse %q: the age is too large", s)
+		}
+		switch m[2] {
+		case "d":
+			return now.AddDate(0, 0, -n), nil
+		case "w":
+			return now.AddDate(0, 0, -7*n), nil
+		case "m":
+			return now.AddDate(0, -n, 0), nil
+		default:
+			return now.AddDate(-n, 0, 0), nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("cannot parse %q: use YYYY-MM-DD, RFC 3339 or an age such as 90d, 6w, 3m or 2y", s)
 }
 
 // analyzeFunc runs one analysis. It is a variable so tests can intercept it.
@@ -193,7 +216,7 @@ func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	f.BoolVar(&o.Hover, "hover", false, "print a compact markdown card (origin, last change, issues, top review remarks) for editor hovers")
 	f.BoolVar(&o.JSON, "json", false, "print the evidence graph as JSON")
 	f.IntVar(&o.Depth, "depth", defaultDepth, "maximum number of commits to walk")
-	f.StringVar(&o.Since, "since", "", "ignore history older than this date (YYYY-MM-DD)")
+	f.StringVar(&o.Since, "since", "", "ignore history older than this date (YYYY-MM-DD) or age (90d, 6w, 3m, 2y)")
 	f.BoolVar(&o.NoNetwork, "no-network", false, "use local git history only")
 	f.BoolVar(&o.NoCache, "no-cache", false, "do not read or write the on-disk response cache")
 	f.StringVar(&o.ModelName, "model", "", "model name for the write-up (overrides GIT_WHY_MODEL)")

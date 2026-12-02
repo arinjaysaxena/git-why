@@ -71,3 +71,4 @@ Rules for v1:
 - [x] `--hotspots --by-file` ranks files by total rewrites; `--min-changes N` raises the revision threshold
 - [x] Hotspots show when each run was last rewritten (`lastChanged`; replay tracks per-line commit times)
 - [x] `--hover`: compact markdown card (origin, last change, closing issues, top review remarks) that editor integrations can show without parsing `--json`
+- [x] `--since` accepts relative ages (`90d`, `6w`, `3m`, `2y`) as well as dates
