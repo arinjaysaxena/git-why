@@ -37,6 +37,17 @@ type Hotspot struct {
 	ReviewThreads int `json:"reviewThreads,omitempty"`
 }
 
+// FileStat summarises the churn of one file.
+type FileStat struct {
+	File string `json:"file"`
+	// Lines is how many meaningful lines were rewritten at least MinChanges times.
+	Lines int `json:"lines"`
+	// Rewrites is the total number of rewrites over all meaningful lines of the file.
+	Rewrites int `json:"rewrites"`
+	// Peak is the highest revision count of any meaningful line.
+	Peak int `json:"peak"`
+}
+
 // Thread is a review thread anchored on lines Start to End (1-based, inclusive) of File.
 type Thread struct {
 	File       string
@@ -57,6 +68,8 @@ func countThreads(h Hotspot, threads []Thread) int {
 // Result is the outcome of a search.
 type Result struct {
 	Hotspots []Hotspot
+	// Files ranks every churned file by total rewrites, most first, limited like Hotspots.
+	Files []FileStat
 	// Skipped lists files whose replayed line count disagreed with HEAD
 	// (unusual encodings or line endings) and so could not be trusted.
 	Skipped []string
@@ -110,6 +123,22 @@ func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
 			continue
 		}
 		res.Hotspots = append(res.Hotspots, runs(f, lines, text, o.MinChanges)...)
+		if st := fileStat(f, lines, text, o.MinChanges); st.Lines > 0 {
+			res.Files = append(res.Files, st)
+		}
+	}
+	sort.SliceStable(res.Files, func(i, j int) bool {
+		a, b := res.Files[i], res.Files[j]
+		if a.Rewrites != b.Rewrites {
+			return a.Rewrites > b.Rewrites
+		}
+		if a.Peak != b.Peak {
+			return a.Peak > b.Peak
+		}
+		return a.File < b.File
+	})
+	if len(res.Files) > o.Limit {
+		res.Files = res.Files[:o.Limit]
 	}
 	if len(o.Threads) > 0 {
 		for i := range res.Hotspots {
@@ -136,6 +165,21 @@ func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
 		res.Hotspots = res.Hotspots[:o.Limit]
 	}
 	return res, nil
+}
+
+// fileStat totals the churn of the meaningful lines of one file. A line's
+// rewrites are its revision count minus one: the first revision is its creation.
+func fileStat(file string, counts []int, text []string, floor int) FileStat {
+	st := FileStat{File: file}
+	for i, c := range counts {
+		if c < floor || trivial(text[i]) {
+			continue
+		}
+		st.Lines++
+		st.Rewrites += c - 1
+		st.Peak = max(st.Peak, c)
+	}
+	return st
 }
 
 func peak(lines []int) int {

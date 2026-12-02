@@ -233,3 +233,17 @@ func TestFindChangesOutrankReviewThreads(t *testing.T) {
 		t.Fatalf("%+v %v", res.Hotspots, err)
 	}
 }
+
+func TestFileStatTotalsMeaningfulLines(t *testing.T) {
+	counts := []int{1, 4, 3, 2, 5}
+	text := []string{"a", "b", "c", "}", "d"}
+	got := fileStat("f.go", counts, text, 2)
+	// "}" is trivial; b, c, d contribute (4-1)+(3-1)+(5-1) = 9 over 3 lines.
+	want := FileStat{File: "f.go", Lines: 3, Rewrites: 9, Peak: 5}
+	if got != want {
+		t.Errorf("fileStat = %+v, want %+v", got, want)
+	}
+	if got := fileStat("f.go", counts, text, 4); got.Lines != 2 || got.Rewrites != 7 {
+		t.Errorf("floor 4: %+v", got)
+	}
+}

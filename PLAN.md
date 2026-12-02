@@ -68,3 +68,4 @@ Rules for v1:
 - [x] Benchmarks for the hotspot replay and history walk (`make bench`); the replay now edits equal-size hunks in place
 - [x] Benchmarks on large histories and history-walk caching (entries keyed by starting commit; `BenchmarkWalkLargeHistory`)
 - [x] Hotspots weighted by review threads from the offline mirror (`reviewThreads`, tie-break after `changes`)
+- [x] `--hotspots --by-file` ranks files by total rewrites; `--min-changes N` raises the revision threshold

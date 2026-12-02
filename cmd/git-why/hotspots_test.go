@@ -76,6 +76,9 @@ func TestHotspotsFlagValidation(t *testing.T) {
 		{"--hotspots", "--fn", "x"},
 		{"--hotspots", "--raw"},
 		{"--hotspots", "--limit", "0"},
+		{"--hotspots", "--min-changes", "1"},
+		{"--by-file", "x.go:1"},
+		{"--min-changes", "5", "x.go:1"},
 		{"--hotspots", "--since", "yesterday"},
 	} {
 		var so, se bytes.Buffer
@@ -143,4 +146,52 @@ func mustRead(t *testing.T, dir, rel string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+func TestHotspotsByFile(t *testing.T) {
+	r := hotspotRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, ByFile: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("output:\n%s", out)
+	}
+	// max = 3 was revised three times: two rewrites. misc.txt's "c" was revised twice: one.
+	if !strings.Contains(lines[0], "svc/limits.txt") || !strings.HasPrefix(strings.TrimSpace(lines[0]), "2") || !strings.Contains(lines[0], "1 line, peak 3×") {
+		t.Errorf("first line: %q", lines[0])
+	}
+	if !strings.Contains(lines[1], "misc.txt") || !strings.HasPrefix(strings.TrimSpace(lines[1]), "1") {
+		t.Errorf("second line: %q", lines[1])
+	}
+}
+
+func TestHotspotsByFileJSON(t *testing.T) {
+	r := hotspotRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 1, ByFile: true, JSON: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc hotspotsJSON
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if len(doc.Hotspots) != 0 || len(doc.Files) != 1 || doc.Files[0].File != "svc/limits.txt" || doc.Files[0].Rewrites != 2 || doc.Files[0].Peak != 3 {
+		t.Fatalf("doc = %+v", doc)
+	}
+	if !strings.Contains(out, `"hotspots": []`) {
+		t.Errorf("hotspots must stay an empty array:\n%s", out)
+	}
+}
+
+func TestHotspotsMinChanges(t *testing.T) {
+	r := hotspotRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, MinChanges: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "misc.txt") || !strings.Contains(out, "svc/limits.txt:2") {
+		t.Errorf("output:\n%s", out)
+	}
 }

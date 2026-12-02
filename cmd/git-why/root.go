@@ -45,7 +45,11 @@ type options struct {
 	// Hotspots lists the most rewritten lines instead of explaining a target.
 	Hotspots bool
 	// Limit caps the number of hotspots listed.
-	Limit     int
+	Limit int
+	// MinChanges is the smallest rewrite count --hotspots reports.
+	MinChanges int
+	// ByFile makes --hotspots rank files by total rewrites instead of listing line runs.
+	ByFile    bool
 	NoCache   bool
 	ModelName string
 	BaseURL   string
@@ -83,8 +87,13 @@ func (o *options) validate() error {
 			return usagef("--tui browses the evidence of one target and cannot be combined with --hotspots or --pr")
 		}
 	}
+	if !o.Hotspots && (o.ByFile || o.MinChanges > 2) {
+		return usagef("--by-file and --min-changes only apply to --hotspots")
+	}
 	if o.Hotspots {
 		switch {
+		case o.MinChanges != 0 && o.MinChanges < 2:
+			return usagef("--min-changes must be at least 2, got %d", o.MinChanges)
 		case o.PR > 0 || o.Fn != "":
 			return usagef("--hotspots scans the whole repository and cannot be combined with --pr or --fn")
 		case o.Raw || o.Markdown:
@@ -188,6 +197,8 @@ func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	f.IntVar(&o.PR, "pr", 0, "explain every non-trivial change of this pull request (merge request) from the history of the code it replaced")
 	f.BoolVar(&o.Hotspots, "hotspots", false, "list the lines rewritten most often in the repository (local history only; arguments restrict it to paths)")
 	f.IntVar(&o.Limit, "limit", defaultHotspotLimit, "maximum number of lines listed by --hotspots")
+	f.IntVar(&o.MinChanges, "min-changes", 2, "smallest number of revisions a line needs to be listed by --hotspots (at least 2)")
+	f.BoolVar(&o.ByFile, "by-file", false, "with --hotspots, rank files by total rewrites instead of listing runs of lines")
 	f.BoolVar(&o.TUI, "tui", false, "browse the evidence graph interactively (commits, pull requests, issues, review comments)")
 	f.BoolVar(&o.Explain, "explain", false, "show relevance scores (debugging)")
 	return cmd

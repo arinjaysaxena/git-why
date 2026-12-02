@@ -17,7 +17,9 @@ const defaultHotspotLimit = 20
 type hotspotsJSON struct {
 	SchemaVersion int                `json:"schemaVersion"`
 	Hotspots      []hotspots.Hotspot `json:"hotspots"`
-	Skipped       []string           `json:"skipped"`
+	// Files is present only with --by-file.
+	Files   []hotspots.FileStat `json:"files,omitempty"`
+	Skipped []string            `json:"skipped"`
 }
 
 // runHotspots lists the lines of the repository that were rewritten most often.
@@ -33,15 +35,24 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 	}
 	git := gitx.New(top)
 	threads := mirrorThreads(ctx, git, o.hooks)
-	res, err := hotspots.Find(ctx, git, hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, Threads: threads})
+	res, err := hotspots.Find(ctx, git, hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, MinChanges: o.MinChanges, Threads: threads})
 	if err != nil {
 		return err
 	}
 	if len(res.Skipped) > 0 {
 		notice("skipped %d file(s) whose history could not be replayed reliably: %s", len(res.Skipped), strings.Join(res.Skipped, ", "))
 	}
+	if o.ByFile {
+		res.Hotspots = nil
+	}
 	if o.JSON {
 		doc := hotspotsJSON{SchemaVersion: 1, Hotspots: res.Hotspots, Skipped: res.Skipped}
+		if o.ByFile {
+			doc.Files = res.Files
+			if doc.Files == nil {
+				doc.Files = []hotspots.FileStat{}
+			}
+		}
 		if doc.Hotspots == nil {
 			doc.Hotspots = []hotspots.Hotspot{}
 		}
@@ -51,6 +62,9 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
 		return enc.Encode(doc)
+	}
+	if o.ByFile {
+		return printFileStats(out, res.Files)
 	}
 	if len(res.Hotspots) == 0 {
 		_, err = fmt.Fprintln(out, "No line has been rewritten more than once.")
@@ -70,6 +84,24 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 			note = fmt.Sprintf("  [%s]", count(h.ReviewThreads, "review thread", "review threads"))
 		}
 		if _, err := fmt.Fprintf(out, "%3d×  %-*s  %s%s\n", h.Changes, width, h.Describe(), text, note); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// printFileStats lists the most rewritten files, one per line.
+func printFileStats(out io.Writer, files []hotspots.FileStat) error {
+	if len(files) == 0 {
+		_, err := fmt.Fprintln(out, "No line has been rewritten more than once.")
+		return err
+	}
+	width := 0
+	for _, f := range files {
+		width = max(width, len(f.File))
+	}
+	for _, f := range files {
+		if _, err := fmt.Fprintf(out, "%5d  %-*s  %s, peak %d×\n", f.Rewrites, width, f.File, count(f.Lines, "line", "lines"), f.Peak); err != nil {
 			return err
 		}
 	}
