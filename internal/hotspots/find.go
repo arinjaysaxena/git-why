@@ -33,6 +33,8 @@ type Hotspot struct {
 	Changes int    `json:"changes"`
 	// Text is the first non-blank line of the run, trimmed.
 	Text string `json:"text"`
+	// LastChanged is the UTC date (YYYY-MM-DD) of the newest commit that rewrote any line of the run.
+	LastChanged string `json:"lastChanged,omitempty"`
 	// ReviewThreads is how many of Options.Threads sit on these lines. Zero (and omitted from JSON) without threads.
 	ReviewThreads int `json:"reviewThreads,omitempty"`
 }
@@ -96,7 +98,7 @@ func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	counts, err := Replay(strings.NewReader(out), o.Since)
+	counts, stamps, err := ReplayStamped(strings.NewReader(out), o.Since)
 	if err != nil {
 		return Result{}, err
 	}
@@ -122,7 +124,7 @@ func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
 			res.Skipped = append(res.Skipped, f)
 			continue
 		}
-		res.Hotspots = append(res.Hotspots, runs(f, lines, text, o.MinChanges)...)
+		res.Hotspots = append(res.Hotspots, runs(f, lines, text, stamps[f], o.MinChanges)...)
 		if st := fileStat(f, lines, text, o.MinChanges); st.Lines > 0 {
 			res.Files = append(res.Files, st)
 		}
@@ -200,11 +202,14 @@ func splitLines(body string) []string {
 
 // runs groups adjacent lines with equal counts, skipping lines that carry no
 // meaning on their own (blank lines and lone braces or punctuation).
-func runs(file string, counts []int, text []string, floor int) []Hotspot {
+// stamps holds each line's last-rewrite time and may be shorter than counts.
+func runs(file string, counts []int, text []string, stamps []int64, floor int) []Hotspot {
 	var out []Hotspot
 	var cur *Hotspot
+	var newest int64
 	flush := func() {
 		if cur != nil {
+			cur.LastChanged = formatDay(newest)
 			out = append(out, *cur)
 			cur = nil
 		}
@@ -214,15 +219,29 @@ func runs(file string, counts []int, text []string, floor int) []Hotspot {
 			flush()
 			continue
 		}
+		var ts int64
+		if i < len(stamps) {
+			ts = stamps[i]
+		}
 		if cur != nil && cur.Changes == c && cur.End == i {
 			cur.End = i + 1
+			newest = max(newest, ts)
 			continue
 		}
 		flush()
+		newest = ts
 		cur = &Hotspot{File: file, Start: i + 1, End: i + 1, Changes: c, Text: strings.TrimSpace(text[i])}
 	}
 	flush()
 	return out
+}
+
+// formatDay renders Unix seconds as a UTC date, or "" for an unknown time.
+func formatDay(ts int64) string {
+	if ts <= 0 {
+		return ""
+	}
+	return time.Unix(ts, 0).UTC().Format("2006-01-02")
 }
 
 func trivial(s string) bool {

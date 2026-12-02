@@ -27,12 +27,24 @@ const commitMark = "\x00commit "
 // than since add no revision (their lines still exist and keep position), so
 // the counts describe churn inside the window only. A zero since counts all.
 func Replay(r io.Reader, since time.Time) (Counts, error) {
+	counts, _, err := ReplayStamped(r, since)
+	return counts, err
+}
+
+// Stamps maps each tracked path to the commit time (Unix seconds) of the last
+// commit that rewrote every line, parallel to Counts.
+type Stamps map[string][]int64
+
+// ReplayStamped is Replay that also records when each line was last rewritten.
+func ReplayStamped(r io.Reader, since time.Time) (Counts, Stamps, error) {
 	counts := Counts{}
+	stamps := Stamps{}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 
 	var (
 		weight       = 1
+		commitTime   int64
 		oldPath      string
 		newPath      string
 		renameFrom   string
@@ -55,12 +67,13 @@ func Replay(r io.Reader, since time.Time) (Counts, error) {
 		case strings.HasPrefix(line, commitMark):
 			f := strings.Fields(strings.TrimPrefix(line, commitMark))
 			if len(f) != 2 {
-				return nil, fmt.Errorf("malformed commit header %q", line)
+				return nil, nil, fmt.Errorf("malformed commit header %q", line)
 			}
 			ts, err := strconv.ParseInt(f[1], 10, 64)
 			if err != nil {
-				return nil, fmt.Errorf("malformed commit time in %q: %w", line, err)
+				return nil, nil, fmt.Errorf("malformed commit time in %q: %w", line, err)
 			}
+			commitTime = ts
 			weight = 1
 			if !since.IsZero() && time.Unix(ts, 0).Before(since) {
 				weight = 0
@@ -75,6 +88,8 @@ func Replay(r io.Reader, since time.Time) (Counts, error) {
 			if c, ok := counts[renameFrom]; ok && renameFrom != "" {
 				counts[to] = c
 				delete(counts, renameFrom)
+				stamps[to] = stamps[renameFrom]
+				delete(stamps, renameFrom)
 			}
 			renameFrom = ""
 		case strings.HasPrefix(line, "new file mode"):
@@ -87,9 +102,11 @@ func Replay(r io.Reader, since time.Time) (Counts, error) {
 			newPath = stripSide(strings.TrimPrefix(line, "+++ "), "b/")
 			if isDel && oldPath != "" {
 				delete(counts, oldPath)
+				delete(stamps, oldPath)
 			}
 			if isNew && newPath != "" {
 				counts[newPath] = nil
+				stamps[newPath] = nil
 			}
 		case strings.HasPrefix(line, "@@ "):
 			path := newPath
@@ -101,16 +118,17 @@ func Replay(r io.Reader, since time.Time) (Counts, error) {
 			}
 			_, b, c, d, err := parseHunkHeader(line)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			counts[path] = applyHunk(counts[path], c, b, d, weight)
+			stamps[path] = applyStamp(stamps[path], c, b, d, commitTime)
 			oldLeft, newLeft = b, d
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("reading history: %w", err)
+		return nil, nil, fmt.Errorf("reading history: %w", err)
 	}
-	return counts, nil
+	return counts, stamps, nil
 }
 
 // stripSide removes the a/ or b/ prefix git adds; "/dev/null" and quoted
@@ -189,4 +207,24 @@ func applyHunk(lines []int, c, b, d, weight int) []int {
 		repl[i] = base + weight
 	}
 	return slices.Replace(lines, idx, idx+b, repl...)
+}
+
+// applyStamp mirrors applyHunk for the last-rewrite times: the d new lines all
+// carry the time of the commit that wrote them.
+func applyStamp(stamps []int64, c, b, d int, ts int64) []int64 {
+	idx := c - 1
+	if d == 0 {
+		idx = c
+	}
+	if idx < 0 {
+		idx = 0
+	}
+	for len(stamps) < idx+b {
+		stamps = append(stamps, 0)
+	}
+	repl := make([]int64, d)
+	for i := range repl {
+		repl[i] = ts
+	}
+	return slices.Replace(stamps, idx, idx+b, repl...)
 }

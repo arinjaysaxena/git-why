@@ -247,3 +247,61 @@ func TestFileStatTotalsMeaningfulLines(t *testing.T) {
 		t.Errorf("floor 4: %+v", got)
 	}
 }
+
+func TestFindReportsWhenARunWasLastRewritten(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("app.txt", "alpha\nbeta\n").Commit("one")                       // 2024-01-02
+	r.Write("app.txt", "alpha2\nbeta\n").Commit("two")                      // 2024-01-03
+	r.Write("app.txt", "alpha2\nbeta2\n").Commit("three")                   // 2024-01-04
+	r.Move("app.txt", "cfg/app.txt").Commit("move")                         // 2024-01-05, no hunks
+	r.Write("cfg/app.txt", "alpha3\nbeta2\nextra\n").Commit("four")         // 2024-01-06
+	r.Write("cfg/app.txt", "alpha3\nbeta2\nextra\nmore\n").Commit("append") // 2024-01-07
+
+	res, err := Find(context.Background(), gitx.New(r.Dir()), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, h := range res.Hotspots {
+		got[h.Text] = h.LastChanged
+	}
+	// alpha3 was rewritten on the 6th; beta2 has two revisions and was last touched on the 4th.
+	want := map[string]string{"alpha3": "2024-01-06", "beta2": "2024-01-04"}
+	if len(got) != len(want) {
+		t.Fatalf("hotspots = %+v", res.Hotspots)
+	}
+	for text, day := range want {
+		if got[text] != day {
+			t.Errorf("%s last changed %q, want %q", text, got[text], day)
+		}
+	}
+}
+
+func TestRunsTakeTheNewestStampOfARun(t *testing.T) {
+	counts := []int{3, 3, 3, 0}
+	text := []string{"a", "b", "c", "d"}
+	stamps := []int64{86400, 3 * 86400, 2 * 86400} // shorter than counts: missing entries are unknown
+	got := runs("f", counts, text, stamps, 2)
+	if len(got) != 1 || got[0].Start != 1 || got[0].End != 3 || got[0].LastChanged != "1970-01-04" {
+		t.Fatalf("runs = %+v", got)
+	}
+	if got := runs("f", []int{2}, []string{"x"}, nil, 2); got[0].LastChanged != "" {
+		t.Errorf("unknown time must stay empty, got %q", got[0].LastChanged)
+	}
+}
+
+func TestReplayStampedFollowsRenamesAndDeletes(t *testing.T) {
+	patch := "\x00commit aaa 100\ndiff --git a/x b/x\nnew file mode 100644\n--- /dev/null\n+++ b/x\n@@ -0,0 +1,2 @@\n+p\n+q\n" +
+		"\x00commit bbb 200\ndiff --git a/x b/y\nsimilarity index 100%\nrename from x\nrename to y\n" +
+		"\x00commit ccc 300\ndiff --git a/y b/y\n--- a/y\n+++ b/y\n@@ -2 +2 @@\n-q\n+Q\n"
+	_, stamps, err := ReplayStamped(strings.NewReader(patch), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := stamps["x"]; ok {
+		t.Error("stamps for the old name must be dropped")
+	}
+	if got := stamps["y"]; len(got) != 2 || got[0] != 100 || got[1] != 300 {
+		t.Errorf("stamps[y] = %v", got)
+	}
+}

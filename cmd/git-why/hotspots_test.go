@@ -34,6 +34,9 @@ func TestHotspotsPlainOutput(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("output:\n%s", out)
 	}
+	if !strings.Contains(lines[0], "2024-01-04") { // "three" is the 3rd commit of the test history, one day each after 2024-01-01
+		t.Errorf("first line lacks the last-change date: %q", lines[0])
+	}
 	if !strings.Contains(lines[0], "3×") || !strings.Contains(lines[0], "svc/limits.txt:2") || !strings.HasSuffix(lines[0], "max = 3") {
 		t.Errorf("first line: %q", lines[0])
 	}
@@ -52,7 +55,7 @@ func TestHotspotsPathAndLimitAndJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &doc); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if doc.SchemaVersion != 1 || len(doc.Hotspots) != 1 || doc.Hotspots[0].File != "misc.txt" || doc.Hotspots[0].Changes != 2 || doc.Skipped == nil {
+	if doc.SchemaVersion != 1 || len(doc.Hotspots) != 1 || doc.Hotspots[0].File != "misc.txt" || doc.Hotspots[0].Changes != 2 || doc.Hotspots[0].LastChanged != "2024-01-06" || doc.Skipped == nil {
 		t.Fatalf("doc = %+v", doc)
 	}
 }

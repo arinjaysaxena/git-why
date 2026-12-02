@@ -83,7 +83,11 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 		if h.ReviewThreads > 0 {
 			note = fmt.Sprintf("  [%s]", count(h.ReviewThreads, "review thread", "review threads"))
 		}
-		if _, err := fmt.Fprintf(out, "%3d×  %-*s  %s%s\n", h.Changes, width, h.Describe(), text, note); err != nil {
+		day := h.LastChanged
+		if day == "" {
+			day = "----------"
+		}
+		if _, err := fmt.Fprintf(out, "%3d×  %s  %-*s  %s%s\n", h.Changes, day, width, h.Describe(), text, note); err != nil {
 			return err
 		}
 	}
