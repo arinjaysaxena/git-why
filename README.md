@@ -54,11 +54,14 @@ git why internal/queue/queue.go --fn retry   # a function, method or type
 git why internal/queue/queue.go#retry        # same, symbol syntax
 git why internal/queue/queue.go:42 --raw     # evidence timeline only: no model
 git why internal/queue/queue.go:42 --json    # machine-readable evidence graph
+git why internal/queue/queue.go:42 --tui     # browse the evidence interactively
 git why --pr 123                             # explain a pull request from the history of the code it replaced
 git why --hotspots [path...]                 # the lines rewritten most often in the repository
 git why cache stats | clear                  # manage the on-disk cache
 git why mirror sync | stats | clear          # keep a local copy of PRs and issues for offline use
 ```
+
+`--tui` opens a two-pane browser: the evidence tree (commits, their pull requests, issues and review comments) on the left, the selected item in full on the right. `j`/`k` move, `tab` selects a link from the item (the pull request a commit came from, the issue a PR closes, the review thread), `enter` follows it, `esc` goes back, `pgup`/`pgdn` scroll, `q` quits. It needs an interactive terminal.
 
 Flags: `--markdown` (the evidence timeline as markdown for pull requests and docs, no model), `--depth N` (commits to walk, default 8, or 3 when GitHub is queried without a token unless you pass it), `--since DATE`, `--no-network`, `--no-cache`, `--explain`, `--model NAME`, `--base-url URL`.
 

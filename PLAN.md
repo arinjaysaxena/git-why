@@ -62,7 +62,7 @@ Rules for v1:
 - [x] GitLab wiring: remote host detection, `GITLAB_TOKEN`, `GIT_WHY_FORGE` override
 - [x] `git why --pr <n>`: explain every non-trivial change in a PR from its history
 - [ ] VS Code extension that renders `--json` as a hover card
-- [ ] Interactive TUI (bubbletea) to browse the evidence graph
+- [x] Interactive TUI (bubbletea) to browse the evidence graph (`--tui`)
 - [x] Batch mode: `git why --hotspots` lists the most-rewritten lines in a repo (local history; review-thread weighting is a follow-up)
 - [x] Offline issue mirror: `git why mirror sync` stores PRs, review threads and issues once; `--no-network` then answers from it
 - [x] Benchmarks for the hotspot replay and history walk (`make bench`); the replay now edits equal-size hunks in place

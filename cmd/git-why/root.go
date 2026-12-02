@@ -40,6 +40,8 @@ type options struct {
 	Explain   bool
 	// PR is the pull request (merge request) number to explain; zero when unset.
 	PR int
+	// TUI opens the interactive evidence browser instead of printing.
+	TUI bool
 	// Hotspots lists the most rewritten lines instead of explaining a target.
 	Hotspots bool
 	// Limit caps the number of hotspots listed.
@@ -56,6 +58,8 @@ type options struct {
 	Err io.Writer
 	// hooks overrides token discovery and API endpoints (tests).
 	hooks *forgeHooks
+	// tuiIn replaces standard input for --tui (tests).
+	tuiIn io.Reader
 	// Model overrides the narration endpoint taken from the environment (tests).
 	Model *narrate.Config
 }
@@ -70,6 +74,14 @@ func (o *options) validate() error {
 	}
 	if formats > 1 {
 		return usagef("--raw, --json and --markdown cannot be combined")
+	}
+	if o.TUI {
+		switch {
+		case o.Raw || o.JSON || o.Markdown:
+			return usagef("--tui is interactive and cannot be combined with --raw, --json or --markdown")
+		case o.Hotspots || o.PR > 0:
+			return usagef("--tui browses the evidence of one target and cannot be combined with --hotspots or --pr")
+		}
 	}
 	if o.Hotspots {
 		switch {
@@ -176,6 +188,7 @@ func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	f.IntVar(&o.PR, "pr", 0, "explain every non-trivial change of this pull request (merge request) from the history of the code it replaced")
 	f.BoolVar(&o.Hotspots, "hotspots", false, "list the lines rewritten most often in the repository (local history only; arguments restrict it to paths)")
 	f.IntVar(&o.Limit, "limit", defaultHotspotLimit, "maximum number of lines listed by --hotspots")
+	f.BoolVar(&o.TUI, "tui", false, "browse the evidence graph interactively (commits, pull requests, issues, review comments)")
 	f.BoolVar(&o.Explain, "explain", false, "show relevance scores (debugging)")
 	return cmd
 }

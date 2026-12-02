@@ -273,3 +273,38 @@ func TestAnalyzeCachesTheHistoryWalkUnlessDisabled(t *testing.T) {
 		t.Fatalf("cached output differs from uncached\ncold:\n%s\nwarm:\n%s", cold, second)
 	}
 }
+
+func TestTUIRunsOnTargetAndQuits(t *testing.T) {
+	s := pipelinetest.NewRetry(t)
+	out, _, err := runIn(t, s.Repo.Dir(), options{TUI: true, tuiIn: strings.NewReader("q"), Targets: []string{s.Path + ":4"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "internal/retry/backoff.go:4") {
+		t.Errorf("screen lacks the target:\n%q", out)
+	}
+}
+
+func TestTUIRejectsPipedTerminal(t *testing.T) {
+	s := pipelinetest.NewRetry(t)
+	_, _, err := runIn(t, s.Repo.Dir(), options{TUI: true, Targets: []string{s.Path + ":4"}})
+	var ue *usageError
+	if !errors.As(err, &ue) || !strings.Contains(err.Error(), "interactive terminal") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestTUIFlagConflicts(t *testing.T) {
+	for _, o := range []options{
+		{TUI: true, JSON: true, Depth: 8, Targets: []string{"a:1"}},
+		{TUI: true, Raw: true, Depth: 8, Targets: []string{"a:1"}},
+		{TUI: true, Hotspots: true, Limit: 5, Depth: 8},
+		{TUI: true, PR: 3, Depth: 8},
+	} {
+		o := o
+		var ue *usageError
+		if err := o.validate(); !errors.As(err, &ue) {
+			t.Errorf("options %+v: err = %v", o, err)
+		}
+	}
+}

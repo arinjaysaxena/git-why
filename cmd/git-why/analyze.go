@@ -21,6 +21,7 @@ import (
 	"github.com/arinjaysaxena/git-why/internal/rank"
 	"github.com/arinjaysaxena/git-why/internal/render"
 	"github.com/arinjaysaxena/git-why/internal/target"
+	"github.com/arinjaysaxena/git-why/internal/tui"
 )
 
 // analyze explains the target named on the command line in the current repository.
@@ -103,6 +104,8 @@ func analyzeIn(ctx context.Context, cwd string, out io.Writer, o *options) error
 	}
 
 	switch {
+	case o.TUI:
+		return browse(ctx, out, res, o)
 	case o.JSON:
 		return render.JSON(out, res, o.Explain)
 	case o.Markdown:
@@ -327,4 +330,25 @@ func analyzePR(ctx context.Context, cfg pipeline.Config, out io.Writer, o *optio
 	default:
 		return render.PRRaw(out, res, terminalWidth())
 	}
+}
+
+// browse opens the interactive evidence browser. It needs a terminal on both ends, because it takes over the screen.
+func browse(ctx context.Context, out io.Writer, res *pipeline.Result, o *options) error {
+	in := o.tuiIn
+	if in == nil {
+		if !isTerminal(os.Stdin) {
+			return usagef("--tui needs an interactive terminal; use --raw or --json when piping")
+		}
+		if f, ok := out.(*os.File); !ok || !isTerminal(f) {
+			return usagef("--tui needs an interactive terminal; use --raw or --json when piping")
+		}
+		in = os.Stdin
+	}
+	return tui.Run(ctx, res, in, out)
+}
+
+// isTerminal reports whether f is a character device (a terminal) rather than a pipe or file.
+func isTerminal(f *os.File) bool {
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }
