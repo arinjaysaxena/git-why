@@ -102,8 +102,8 @@ func (o *options) validate() error {
 			return usagef("--min-changes must be at least 2, got %d", o.MinChanges)
 		case o.PR > 0 || o.Fn != "":
 			return usagef("--hotspots scans the whole repository and cannot be combined with --pr or --fn")
-		case o.Raw || o.Markdown || o.Hover:
-			return usagef("--hotspots prints a plain list; only --json is available as another format")
+		case o.Raw || o.Hover:
+			return usagef("--hotspots prints a plain list; only --json and --markdown are available as other formats")
 		case o.Limit < 1:
 			return usagef("--limit must be at least 1, got %d", o.Limit)
 		}

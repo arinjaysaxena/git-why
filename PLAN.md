@@ -73,3 +73,4 @@ Rules for v1:
 - [x] `--hover`: compact markdown card (origin, last change, closing issues, top review remarks) that editor integrations can show without parsing `--json`
 - [x] `--since` accepts relative ages (`90d`, `6w`, `3m`, `2y`) as well as dates
 - [x] `--hotspots --exclude PATTERN`: leave vendored and generated files out of the scan (git pathspecs, repeatable)
+- [x] `--hotspots --markdown`: paste-ready tables for lines and for `--by-file`

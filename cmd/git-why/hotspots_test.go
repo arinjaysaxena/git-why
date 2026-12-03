@@ -78,6 +78,7 @@ func TestHotspotsFlagValidation(t *testing.T) {
 		{"--hotspots", "--pr", "3"},
 		{"--hotspots", "--fn", "x"},
 		{"--hotspots", "--raw"},
+		{"--hotspots", "--hover"},
 		{"--hotspots", "--limit", "0"},
 		{"--hotspots", "--min-changes", "1"},
 		{"--by-file", "x.go:1"},
@@ -213,5 +214,53 @@ func TestHotspotsExclude(t *testing.T) {
 	out, _, err = runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, Exclude: []string{"svc", "*.txt"}})
 	if err != nil || !strings.Contains(out, "No line has been rewritten") {
 		t.Fatalf("out=%q err=%v", out, err)
+	}
+}
+
+func TestHotspotsMarkdown(t *testing.T) {
+	r := hotspotRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, Markdown: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "| Rewrites | Last changed | Location | Line |\n" +
+		"| ---: | --- | --- | --- |\n" +
+		"| 3× | 2024-01-04 | `svc/limits.txt:2` | `max = 3` |\n" +
+		"| 2× | 2024-01-06 | `misc.txt:2` | `c` |\n"
+	if out != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
+	}
+	out, _, err = runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, Markdown: true, ByFile: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = "| Rewrites | File | Lines | Peak |\n| ---: | --- | ---: | ---: |\n" +
+		"| 2 | `svc/limits.txt` | 1 | 3× |\n| 1 | `misc.txt` | 1 | 2× |\n"
+	if out != want {
+		t.Fatalf("by file got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestHotspotsMarkdownEmpty(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("a.txt", "x\n").Commit("one")
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 5, Markdown: true})
+	if err != nil || !strings.Contains(out, "No line has been rewritten") {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+}
+
+func TestMdCode(t *testing.T) {
+	tests := map[string]string{
+		"plain":      "`plain`",
+		"a | b":      "`a \\| b`",
+		"x := `raw`": "`` x := `raw` ``",
+		"`edge":      "`` `edge ``",
+		"two\nlines": "`two lines`",
+	}
+	for in, want := range tests {
+		if got := mdCode(in); got != want {
+			t.Errorf("mdCode(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

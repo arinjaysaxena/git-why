@@ -63,6 +63,12 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 		enc.SetIndent("", "  ")
 		return enc.Encode(doc)
 	}
+	if o.Markdown {
+		if o.ByFile {
+			return markdownFileStats(out, res.Files)
+		}
+		return markdownHotspots(out, res.Hotspots)
+	}
 	if o.ByFile {
 		return printFileStats(out, res.Files)
 	}
@@ -92,6 +98,73 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 		}
 	}
 	return nil
+}
+
+// mdCode renders s as an inline code span that survives backticks and table pipes.
+func mdCode(s string) string {
+	fence := "`"
+	for strings.Contains(s, fence) {
+		fence += "`"
+	}
+	s = strings.NewReplacer("|", `\|`, "\n", " ", "\r", " ").Replace(s)
+	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
+		s = " " + s + " "
+	}
+	return fence + s + fence
+}
+
+// markdownHotspots prints the hotspots as a markdown table for issues and pull requests.
+func markdownHotspots(out io.Writer, hs []hotspots.Hotspot) error {
+	if len(hs) == 0 {
+		_, err := fmt.Fprintln(out, "No line has been rewritten more than once.")
+		return err
+	}
+	withThreads := false
+	for _, h := range hs {
+		withThreads = withThreads || h.ReviewThreads > 0
+	}
+	var b strings.Builder
+	b.WriteString("| Rewrites | Last changed | Location | Line |")
+	if withThreads {
+		b.WriteString(" Review threads |")
+	}
+	b.WriteString("\n| ---: | --- | --- | --- |")
+	if withThreads {
+		b.WriteString(" ---: |")
+	}
+	b.WriteString("\n")
+	for _, h := range hs {
+		text := h.Text
+		if r := []rune(text); len(r) > 72 {
+			text = string(r[:71]) + "…"
+		}
+		day := h.LastChanged
+		if day == "" {
+			day = "–"
+		}
+		fmt.Fprintf(&b, "| %d× | %s | %s | %s |", h.Changes, day, mdCode(h.Describe()), mdCode(text))
+		if withThreads {
+			fmt.Fprintf(&b, " %d |", h.ReviewThreads)
+		}
+		b.WriteString("\n")
+	}
+	_, err := io.WriteString(out, b.String())
+	return err
+}
+
+// markdownFileStats prints the file ranking as a markdown table.
+func markdownFileStats(out io.Writer, files []hotspots.FileStat) error {
+	if len(files) == 0 {
+		_, err := fmt.Fprintln(out, "No line has been rewritten more than once.")
+		return err
+	}
+	var b strings.Builder
+	b.WriteString("| Rewrites | File | Lines | Peak |\n| ---: | --- | ---: | ---: |\n")
+	for _, f := range files {
+		fmt.Fprintf(&b, "| %d | %s | %d | %d× |\n", f.Rewrites, mdCode(f.File), f.Lines, f.Peak)
+	}
+	_, err := io.WriteString(out, b.String())
+	return err
 }
 
 // printFileStats lists the most rewritten files, one per line.
