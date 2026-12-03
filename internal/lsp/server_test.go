@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -105,7 +106,7 @@ func TestHoverReturnsMarkdownForTheRequestedLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotLine != 8 || !strings.HasSuffix(gotFile, "/repo/dir name/x.go") {
+	if gotLine != 8 || !strings.HasSuffix(filepath.ToSlash(gotFile), "/repo/dir name/x.go") {
 		t.Errorf("hover asked for %q line %d, want the decoded path and a 1-based line", gotFile, gotLine)
 	}
 	var h struct {
