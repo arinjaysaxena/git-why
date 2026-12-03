@@ -61,7 +61,7 @@ Rules for v1:
 - [x] GitLab forge client (merge requests, discussions, closing issues) behind the Forge interface
 - [x] GitLab wiring: remote host detection, `GITLAB_TOKEN`, `GIT_WHY_FORGE` override
 - [x] `git why --pr <n>`: explain every non-trivial change in a PR from its history
-- [ ] Editor integration: `git why lsp`, a stdio language server that answers hover requests with the `--hover` card (one Go binary for every editor, no JavaScript in the repo; replaces the VS Code extension idea)
+- [x] Editor integration: `git why lsp`, a stdio language server that answers hover requests with the `--hover` card (one Go binary for every editor, no JavaScript in the repo; replaces the VS Code extension idea)
 - [x] Interactive TUI (bubbletea) to browse the evidence graph (`--tui`)
 - [x] Batch mode: `git why --hotspots` lists the most-rewritten lines in a repo (local history)
 - [x] Offline issue mirror: `git why mirror sync` stores PRs, review threads and issues once; `--no-network` then answers from it
