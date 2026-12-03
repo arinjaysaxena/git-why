@@ -35,7 +35,7 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 	}
 	git := gitx.New(top)
 	threads := mirrorThreads(ctx, git, o.hooks)
-	res, err := hotspots.Find(ctx, git, hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, MinChanges: o.MinChanges, Threads: threads})
+	res, err := hotspots.Find(ctx, git, hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, MinChanges: o.MinChanges, Exclude: o.Exclude, Threads: threads})
 	if err != nil {
 		return err
 	}

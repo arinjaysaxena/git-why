@@ -83,6 +83,8 @@ func TestHotspotsFlagValidation(t *testing.T) {
 		{"--by-file", "x.go:1"},
 		{"--min-changes", "5", "x.go:1"},
 		{"--hotspots", "--since", "yesterday"},
+		{"--exclude", "vendor", "x.go:1"},
+		{"--hotspots", "--exclude", ""},
 	} {
 		var so, se bytes.Buffer
 		cmd := newRootCmd(&so, &se, func(_ io.Writer, _ *options) error { return nil })
@@ -196,5 +198,20 @@ func TestHotspotsMinChanges(t *testing.T) {
 	}
 	if strings.Contains(out, "misc.txt") || !strings.Contains(out, "svc/limits.txt:2") {
 		t.Errorf("output:\n%s", out)
+	}
+}
+
+func TestHotspotsExclude(t *testing.T) {
+	r := hotspotRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, Exclude: []string{"svc"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "svc/") || !strings.Contains(out, "misc.txt:2") {
+		t.Fatalf("output:\n%s", out)
+	}
+	out, _, err = runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, Exclude: []string{"svc", "*.txt"}})
+	if err != nil || !strings.Contains(out, "No line has been rewritten") {
+		t.Fatalf("out=%q err=%v", out, err)
 	}
 }

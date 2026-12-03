@@ -305,3 +305,36 @@ func TestReplayStampedFollowsRenamesAndDeletes(t *testing.T) {
 		t.Errorf("stamps[y] = %v", got)
 	}
 }
+
+func TestFindExclude(t *testing.T) {
+	r := testrepo.New(t)
+	for _, v := range []string{"1", "2", "3"} {
+		r.Write("src/app.txt", "name\nlevel = "+v+"\n")
+		r.Write("vendor/lib/dep.txt", "name\nlevel = "+v+"\n")
+		r.Write("deps.lock", "name\nlevel = "+v+"\n")
+		r.Commit("rev " + v)
+	}
+	ctx := context.Background()
+	all, err := Find(ctx, gitx.New(r.Dir()), Options{})
+	if err != nil || len(all.Hotspots) != 3 {
+		t.Fatalf("baseline: %+v %v", all.Hotspots, err)
+	}
+	res, err := Find(ctx, gitx.New(r.Dir()), Options{Exclude: []string{"vendor", "*.lock"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Hotspots) != 1 || res.Hotspots[0].File != "src/app.txt" {
+		t.Fatalf("hotspots = %+v", res.Hotspots)
+	}
+	if len(res.Files) != 0 && res.Files[0].File != "src/app.txt" {
+		t.Fatalf("files = %+v", res.Files)
+	}
+	// Excludes combine with explicit paths.
+	res, err = Find(ctx, gitx.New(r.Dir()), Options{Paths: []string{"vendor", "src"}, Exclude: []string{"vendor/lib"}})
+	if err != nil || len(res.Hotspots) != 1 || res.Hotspots[0].File != "src/app.txt" {
+		t.Fatalf("paths+exclude: %+v %v", res.Hotspots, err)
+	}
+	if _, err := Find(ctx, gitx.New(r.Dir()), Options{Exclude: []string{" "}}); err == nil {
+		t.Fatal("empty pattern accepted")
+	}
+}

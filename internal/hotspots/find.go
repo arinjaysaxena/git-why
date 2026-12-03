@@ -21,6 +21,10 @@ type Options struct {
 	Limit int
 	// Threads are review threads to count against each hotspot (see Thread).
 	Threads []Thread
+	// Exclude drops files matching these git pathspec patterns (for example
+	// "vendor", "*.lock" or "docs/generated/*"); a plain directory name excludes
+	// everything below it.
+	Exclude []string
 	// MinChanges is the smallest revision count worth reporting; below 2 means 2.
 	MinChanges int
 }
@@ -94,6 +98,12 @@ func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
 		logFormat, "HEAD", "--",
 	}
 	args = append(args, o.Paths...)
+	for _, pat := range o.Exclude {
+		if strings.TrimSpace(pat) == "" {
+			return Result{}, fmt.Errorf("hotspots: empty exclude pattern")
+		}
+		args = append(args, ":(exclude)"+pat)
+	}
 	out, err := git.Run(ctx, args...)
 	if err != nil {
 		return Result{}, err

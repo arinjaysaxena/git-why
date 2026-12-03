@@ -53,7 +53,9 @@ type options struct {
 	// MinChanges is the smallest rewrite count --hotspots reports.
 	MinChanges int
 	// ByFile makes --hotspots rank files by total rewrites instead of listing line runs.
-	ByFile    bool
+	ByFile bool
+	// Exclude lists pathspec patterns --hotspots leaves out.
+	Exclude   []string
 	NoCache   bool
 	ModelName string
 	BaseURL   string
@@ -91,8 +93,8 @@ func (o *options) validate() error {
 			return usagef("--tui browses the evidence of one target and cannot be combined with --hotspots or --pr")
 		}
 	}
-	if !o.Hotspots && (o.ByFile || o.MinChanges > 2) {
-		return usagef("--by-file and --min-changes only apply to --hotspots")
+	if !o.Hotspots && (o.ByFile || o.MinChanges > 2 || len(o.Exclude) > 0) {
+		return usagef("--by-file, --min-changes and --exclude only apply to --hotspots")
 	}
 	if o.Hotspots {
 		switch {
@@ -104,6 +106,11 @@ func (o *options) validate() error {
 			return usagef("--hotspots prints a plain list; only --json is available as another format")
 		case o.Limit < 1:
 			return usagef("--limit must be at least 1, got %d", o.Limit)
+		}
+		for _, pat := range o.Exclude {
+			if strings.TrimSpace(pat) == "" {
+				return usagef("--exclude needs a non-empty pattern")
+			}
 		}
 		if o.Since != "" {
 			t, err := parseSince(o.Since, time.Now())
@@ -225,6 +232,7 @@ func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	f.BoolVar(&o.Hotspots, "hotspots", false, "list the lines rewritten most often in the repository (local history only; arguments restrict it to paths)")
 	f.IntVar(&o.Limit, "limit", defaultHotspotLimit, "maximum number of lines listed by --hotspots")
 	f.IntVar(&o.MinChanges, "min-changes", 2, "smallest number of revisions a line needs to be listed by --hotspots (at least 2)")
+	f.StringArrayVar(&o.Exclude, "exclude", nil, "with --hotspots, leave out files matching this git pathspec pattern, e.g. vendor or '*.lock' (repeatable)")
 	f.BoolVar(&o.ByFile, "by-file", false, "with --hotspots, rank files by total rewrites instead of listing runs of lines")
 	f.BoolVar(&o.TUI, "tui", false, "browse the evidence graph interactively (commits, pull requests, issues, review comments)")
 	f.BoolVar(&o.Explain, "explain", false, "show relevance scores (debugging)")
