@@ -61,7 +61,7 @@ Rules for v1:
 - [x] GitLab forge client (merge requests, discussions, closing issues) behind the Forge interface
 - [x] GitLab wiring: remote host detection, `GITLAB_TOKEN`, `GIT_WHY_FORGE` override
 - [x] `git why --pr <n>`: explain every non-trivial change in a PR from its history
-- [ ] VS Code extension that renders `--json` as a hover card
+- [ ] Editor integration: `git why lsp`, a stdio language server that answers hover requests with the `--hover` card (one Go binary for every editor, no JavaScript in the repo; replaces the VS Code extension idea)
 - [x] Interactive TUI (bubbletea) to browse the evidence graph (`--tui`)
 - [x] Batch mode: `git why --hotspots` lists the most-rewritten lines in a repo (local history)
 - [x] Offline issue mirror: `git why mirror sync` stores PRs, review threads and issues once; `--no-network` then answers from it
@@ -74,3 +74,4 @@ Rules for v1:
 - [x] `--since` accepts relative ages (`90d`, `6w`, `3m`, `2y`) as well as dates
 - [x] `--hotspots --exclude PATTERN`: leave vendored and generated files out of the scan (git pathspecs, repeatable)
 - [x] `--hotspots --markdown`: paste-ready tables for lines and for `--by-file`
+- [x] `git why --diff`: explain uncommitted, staged or branch changes from the history of the lines they replace (`--staged`, `--base`, `--branch`); works offline

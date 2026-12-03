@@ -59,6 +59,9 @@ func dedupe(in []string) []string {
 }
 
 func prTitle(res *pipeline.PRResult) string {
+	if res.Diff != nil {
+		return "Your " + res.Diff.Label
+	}
 	t := fmt.Sprintf("Pull request #%d", res.Refs.Number)
 	if res.Refs.Title != "" {
 		t += ": " + res.Refs.Title
@@ -103,7 +106,11 @@ func PRMarkdown(w io.Writer, res *pipeline.PRResult) error {
 	if res.Refs.URL != "" {
 		title = link(title, res.Refs.URL)
 	}
-	fmt.Fprintf(&b, "## Why %s changes what it changes\n\n", title)
+	if res.Diff != nil {
+		fmt.Fprintf(&b, "## Why %s change what they change\n\n", title)
+	} else {
+		fmt.Fprintf(&b, "## Why %s changes what it changes\n\n", title)
+	}
 	fmt.Fprintf(&b, "%s of replaced code explained (base `%s`).\n", count(len(res.Regions), "region", "regions"), short(res.BaseRev))
 	for _, r := range res.Regions {
 		b.WriteString("\n")
@@ -130,7 +137,8 @@ func PRMarkdown(w io.Writer, res *pipeline.PRResult) error {
 // PRDocument is the machine-readable result of a pull request analysis.
 type PRDocument struct {
 	SchemaVersion int           `json:"schemaVersion"`
-	PullRequest   PRInfo        `json:"pullRequest"`
+	PullRequest   *PRInfo       `json:"pullRequest,omitempty"`
+	Diff          *DiffDoc      `json:"diff,omitempty"`
 	Regions       []PRRegionDoc `json:"regions"`
 	Skipped       []PRSkipped   `json:"skipped"`
 	Online        bool          `json:"online"`
@@ -143,6 +151,13 @@ type PRInfo struct {
 	Title   string `json:"title"`
 	URL     string `json:"url,omitempty"`
 	Merged  bool   `json:"merged"`
+	BaseRev string `json:"baseRev"`
+}
+
+// DiffDoc identifies the local changes that were explained (--diff).
+type DiffDoc struct {
+	Label   string `json:"label"`
+	Staged  bool   `json:"staged"`
 	BaseRev string `json:"baseRev"`
 }
 
@@ -169,11 +184,15 @@ type PRSkipped struct {
 func NewPRDocument(res *pipeline.PRResult, explain bool) PRDocument {
 	d := PRDocument{
 		SchemaVersion: SchemaVersion,
-		PullRequest:   PRInfo{Number: res.Refs.Number, Title: res.Refs.Title, URL: res.Refs.URL, Merged: res.Refs.Merged, BaseRev: res.BaseRev},
 		Regions:       []PRRegionDoc{},
 		Skipped:       []PRSkipped{},
 		Online:        res.Online,
 		Notices:       nonNil(res.Notices),
+	}
+	if res.Diff != nil {
+		d.Diff = &DiffDoc{Label: res.Diff.Label, Staged: res.Diff.Staged, BaseRev: res.BaseRev}
+	} else {
+		d.PullRequest = &PRInfo{Number: res.Refs.Number, Title: res.Refs.Title, URL: res.Refs.URL, Merged: res.Refs.Merged, BaseRev: res.BaseRev}
 	}
 	for _, r := range res.Regions {
 		rd := PRRegionDoc{Path: r.Region.Path, NewPath: r.Region.NewPath, Start: r.Region.Start, End: r.Region.End, Removed: r.Region.Removed, Added: r.Region.Added, Error: r.Err}

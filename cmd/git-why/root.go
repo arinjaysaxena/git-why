@@ -44,6 +44,14 @@ type options struct {
 	Explain   bool
 	// PR is the pull request (merge request) number to explain; zero when unset.
 	PR int
+	// Diff explains local changes (see DiffBase, Staged) instead of a target.
+	Diff bool
+	// Staged limits --diff to the index.
+	Staged bool
+	// DiffBase is the revision --diff compares against; with Branch the merge base with HEAD is used.
+	DiffBase string
+	// Branch makes --diff include the commits of the current branch since DiffBase.
+	Branch bool
 	// TUI opens the interactive evidence browser instead of printing.
 	TUI bool
 	// Hotspots lists the most rewritten lines instead of explaining a target.
@@ -84,6 +92,21 @@ func (o *options) validate() error {
 	}
 	if formats > 1 {
 		return usagef("--raw, --json, --markdown and --hover cannot be combined")
+	}
+	if !o.Diff && (o.Staged || o.DiffBase != "" || o.Branch) {
+		return usagef("--staged, --base and --branch only apply to --diff")
+	}
+	if o.Diff {
+		switch {
+		case o.PR > 0 || o.Hotspots || len(o.Targets) > 0 || o.Fn != "":
+			return usagef("--diff explains your local changes and cannot be combined with a target, --fn, --pr or --hotspots")
+		case o.Hover || o.TUI:
+			return usagef("--diff cannot be combined with --hover or --tui")
+		case o.Staged && o.Branch:
+			return usagef("--staged and --branch cannot be combined: the index does not include the branch's commits")
+		case o.Branch && o.DiffBase == "":
+			return usagef("--branch needs --base <rev>, the branch you would merge into")
+		}
 	}
 	if o.TUI {
 		switch {
@@ -144,7 +167,7 @@ func (o *options) validate() error {
 		}
 		o.SinceTime = t
 	}
-	if o.PR > 0 {
+	if o.PR > 0 || o.Diff {
 		return nil
 	}
 	if len(o.Targets) == 0 {
@@ -192,7 +215,7 @@ type analyzeFunc func(out io.Writer, o *options) error
 func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	o := &options{}
 	cmd := &cobra.Command{
-		Use:   "git-why <file>:<line>[-<end>] | <file>#<Symbol> | <file> --fn <name> | --pr <number> | --hotspots [path...]",
+		Use:   "git-why <file>:<line>[-<end>] | <file>#<Symbol> | <file> --fn <name> | --pr <number> | --diff | --hotspots [path...]",
 		Short: "Explain why a line of code looks the way it does",
 		Long: "git-why reconstructs the decision history behind a line or function: the commits that\n" +
 			"shaped it, the pull requests and issues behind them, and the review discussion.\n" +
@@ -229,6 +252,10 @@ func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	f.StringVar(&o.ModelName, "model", "", "model name for the write-up (overrides GIT_WHY_MODEL)")
 	f.StringVar(&o.BaseURL, "base-url", "", "OpenAI-compatible base URL (overrides GIT_WHY_BASE_URL)")
 	f.IntVar(&o.PR, "pr", 0, "explain every non-trivial change of this pull request (merge request) from the history of the code it replaced")
+	f.BoolVar(&o.Diff, "diff", false, "explain your uncommitted changes from the history of the lines they replace (works offline)")
+	f.BoolVar(&o.Staged, "staged", false, "with --diff, only the staged changes")
+	f.StringVar(&o.DiffBase, "base", "", "with --diff, compare against this revision instead of HEAD")
+	f.BoolVar(&o.Branch, "branch", false, "with --diff --base <rev>, also cover the commits of this branch since it left <rev>")
 	f.BoolVar(&o.Hotspots, "hotspots", false, "list the lines rewritten most often in the repository (local history only; arguments restrict it to paths)")
 	f.IntVar(&o.Limit, "limit", defaultHotspotLimit, "maximum number of lines listed by --hotspots")
 	f.IntVar(&o.MinChanges, "min-changes", 2, "smallest number of revisions a line needs to be listed by --hotspots (at least 2)")

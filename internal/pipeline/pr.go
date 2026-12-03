@@ -32,6 +32,8 @@ type PRRegion struct {
 // PRResult is everything an output format needs for a pull request.
 type PRResult struct {
 	Refs forge.PullRequestRefs
+	// Diff is set instead of Refs when local changes were explained (RunDiff).
+	Diff *DiffInfo
 	// BaseRev is the commit whose lines the regions refer to: the merge base of the pull request.
 	BaseRev string
 	Regions []PRRegion
@@ -65,15 +67,25 @@ func RunPR(ctx context.Context, cfg Config, req PRRequest) (*PRResult, error) {
 		out.Notices = append(out.Notices, notice)
 	}
 	out.BaseRev = base
-	regions, skipped := prdiff.Select(files, prdiff.Options{MaxRegions: req.MaxRegions})
-	out.Skipped = skipped
+	if err := traceRegions(ctx, cfg, out, files, req.MaxRegions, req.Depth, req.Since); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
 
+// traceRegions selects the regions of files worth explaining and traces each one from out.BaseRev.
+func traceRegions(ctx context.Context, cfg Config, out *PRResult, files []prdiff.File, maxRegions, depth int, since *time.Time) error {
+	regions, skipped := prdiff.Select(files, prdiff.Options{MaxRegions: maxRegions})
+	out.Skipped = skipped
 	seen := map[string]bool{}
+	for _, n := range out.Notices {
+		seen[n] = true
+	}
 	for _, r := range regions {
-		res, err := Run(ctx, cfg, Request{Target: target.Target{File: r.Path, Start: r.Start, End: r.End}, Rev: base, Depth: req.Depth, Since: req.Since})
+		res, err := Run(ctx, cfg, Request{Target: target.Target{File: r.Path, Start: r.Start, End: r.End}, Rev: out.BaseRev, Depth: depth, Since: since})
 		if err != nil {
 			if ctx.Err() != nil {
-				return nil, ctx.Err()
+				return ctx.Err()
 			}
 			out.Regions = append(out.Regions, PRRegion{Region: r, Err: err.Error()})
 			continue
@@ -86,7 +98,7 @@ func RunPR(ctx context.Context, cfg Config, req PRRequest) (*PRResult, error) {
 		}
 		out.Regions = append(out.Regions, PRRegion{Region: r, Result: res})
 	}
-	return out, nil
+	return nil
 }
 
 // changedFiles diffs the pull request locally. It prefers base...head; when the head is not in the clone (a

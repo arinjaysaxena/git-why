@@ -102,6 +102,23 @@ Pruned nodes have `"kept": false` and a `reason`.
 
 Each region is a block of old lines the pull request rewrites or removes, numbered at `baseRev`; `path` is the file at the base and `newPath` its name after the pull request. `analysis` is the full document of the top-level format for that block, or `null` with an `error` message when it could not be traced. `skipped` lists changes that were not explained, with the reason.
 
+## `--diff` output
+
+`git why --diff --json` prints the same document as `--pr`, with a `diff` object in place of `pullRequest`:
+
+```json
+{
+  "schemaVersion": 1,
+  "diff": { "label": "uncommitted changes", "staged": false, "baseRev": "<sha the regions are numbered at>" },
+  "regions": [ { "path": "w.go", "newPath": "w.go", "start": 3, "end": 3, "removed": 1, "added": 1, "analysis": { "...": "a regular document" } } ],
+  "skipped": [],
+  "online": false,
+  "notices": []
+}
+```
+
+`label` says what was compared (`uncommitted changes`, `staged changes`, with ` against <rev>` or ` and commits since <rev>` when `--base` is used). `baseRev` is HEAD, the `--base` revision, or the merge base with it under `--branch`. `online` is true when a forge was reachable to enrich the timelines. When there is nothing to explain, `regions` is empty and `notices` says so.
+
 ## `--hotspots` output
 
 `git why --hotspots --json` prints (`schemaVersion` 1):

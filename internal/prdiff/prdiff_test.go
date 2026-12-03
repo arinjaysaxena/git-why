@@ -233,3 +233,32 @@ func TestBetweenAndCommitOnRealRepo(t *testing.T) {
 		t.Error("expected an error for an unknown base")
 	}
 }
+
+func TestWorkingTreeSeparatesStagedFromUnstaged(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("a.txt", "one\ntwo\nthree\nfour\nfive\nsix\nseven\n")
+	base := r.Commit("base")
+	r.Write("a.txt", "ONE\ntwo\nthree\nfour\nfive\nsix\nseven\n")
+	r.Git("add", "a.txt")
+	r.Write("a.txt", "ONE\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n")
+	g := gitx.New(r.Dir())
+
+	staged, err := WorkingTree(context.Background(), g, base, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := WorkingTree(context.Background(), g, base, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(staged) != 1 || len(staged[0].Hunks) != 1 || staged[0].Hunks[0].OldStart != 1 {
+		t.Fatalf("staged = %+v", staged)
+	}
+	if len(all) != 1 || len(all[0].Hunks) != 2 {
+		t.Fatalf("working tree = %+v", all)
+	}
+	none, err := WorkingTree(context.Background(), g, "HEAD", true)
+	if err != nil || len(none) != 1 {
+		t.Fatalf("staged against HEAD should still see the staged edit: %v %+v", err, none)
+	}
+}

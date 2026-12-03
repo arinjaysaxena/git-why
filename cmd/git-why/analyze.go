@@ -52,7 +52,7 @@ func analyzeIn(ctx context.Context, cwd string, out io.Writer, o *options) error
 		return runHotspots(ctx, top, cwd, out, o, notice)
 	}
 	var tgt target.Target
-	if o.PR == 0 {
+	if o.PR == 0 && !o.Diff {
 		if tgt, err = target.Parse(o.Targets[0], o.Fn); err != nil {
 			return usagef("%v", err)
 		}
@@ -90,6 +90,9 @@ func analyzeIn(ctx context.Context, cwd string, out io.Writer, o *options) error
 	}
 	if o.PR > 0 {
 		return analyzePR(ctx, cfg, out, o, depth, notice)
+	}
+	if o.Diff {
+		return analyzeDiff(ctx, cfg, out, o, depth, notice)
 	}
 	req := pipeline.Request{Target: tgt, Depth: depth}
 	if !o.SinceTime.IsZero() {
@@ -321,6 +324,25 @@ func analyzePR(ctx context.Context, cfg pipeline.Config, out io.Writer, o *optio
 	if err != nil {
 		return err
 	}
+	return printRegions(out, res, o, notice)
+}
+
+// analyzeDiff explains the lines local changes replace. Like --pr it prints the deterministic timeline of every
+// region, or its JSON or markdown form; it works without a forge.
+func analyzeDiff(ctx context.Context, cfg pipeline.Config, out io.Writer, o *options, depth int, notice func(string, ...any)) error {
+	req := pipeline.DiffRequest{Base: o.DiffBase, Branch: o.Branch, Staged: o.Staged, Depth: depth}
+	if !o.SinceTime.IsZero() {
+		req.Since = &o.SinceTime
+	}
+	res, err := pipeline.RunDiff(ctx, cfg, req)
+	if err != nil {
+		return err
+	}
+	return printRegions(out, res, o, notice)
+}
+
+// printRegions renders a result made of regions (a pull request or local changes).
+func printRegions(out io.Writer, res *pipeline.PRResult, o *options, notice func(string, ...any)) error {
 	for _, n := range res.Notices {
 		notice("%s", n)
 	}
