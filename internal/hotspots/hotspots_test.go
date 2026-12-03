@@ -338,3 +338,48 @@ func TestFindExclude(t *testing.T) {
 		t.Fatal("empty pattern accepted")
 	}
 }
+
+func TestReplayWithIgnoredCommitsAddNoRevisionOrTimestamp(t *testing.T) {
+	patch := "\x00commit " + strings.Repeat("a", 40) + " 100\ndiff --git a/x b/x\nnew file mode 100644\n--- /dev/null\n+++ b/x\n@@ -0,0 +1,2 @@\n+p\n+q\n" +
+		"\x00commit " + strings.Repeat("b", 40) + " 200\ndiff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n-p\n-q\n+ p\n+ q\n" +
+		"\x00commit " + strings.Repeat("c", 40) + " 300\ndiff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -2 +2 @@\n- q\n+ Q\n"
+	ignoreB := func(sha string) bool { return sha[0] == 'b' }
+
+	counts, stamps, err := ReplayWith(strings.NewReader(patch), ReplayOptions{Ignore: ignoreB})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := counts["x"]; len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Errorf("counts = %v, want [1 2]: the reformat must not count", got)
+	}
+	if got := stamps["x"]; len(got) != 2 || got[0] != 100 || got[1] != 300 {
+		t.Errorf("stamps = %v, want [100 300]: the reformat must not become the last change", got)
+	}
+
+	counts, _, err = ReplayWith(strings.NewReader(patch), ReplayOptions{})
+	if err != nil || counts["x"][0] != 2 || counts["x"][1] != 3 {
+		t.Errorf("without Ignore counts = %v (%v), want [2 3]", counts["x"], err)
+	}
+}
+
+func TestFindIgnoresReformattingCommit(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("a.txt", "name\nlevel = 1\n")
+	r.Commit("add")
+	r.Write("a.txt", "name\nlevel = 2\n")
+	r.Commit("tune")
+	r.Write("a.txt", "name\n  level = 2\n")
+	reformat := r.Commit("reformat")
+	r.Write("a.txt", "name\n  level = 3\n")
+	r.Commit("tune again")
+
+	ctx := context.Background()
+	plain, err := Find(ctx, gitx.New(r.Dir()), Options{})
+	if err != nil || len(plain.Hotspots) != 1 || plain.Hotspots[0].Changes != 4 {
+		t.Fatalf("plain: %+v %v", plain.Hotspots, err)
+	}
+	res, err := Find(ctx, gitx.New(r.Dir()), Options{Ignore: func(sha string) bool { return sha == reformat }})
+	if err != nil || len(res.Hotspots) != 1 || res.Hotspots[0].Changes != 3 {
+		t.Fatalf("ignoring the reformat: %+v %v", res.Hotspots, err)
+	}
+}

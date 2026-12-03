@@ -76,3 +76,4 @@ Rules for v1:
 - [x] `--hotspots --markdown`: paste-ready tables for lines and for `--by-file`
 - [x] `git why --diff`: explain uncommitted, staged or branch changes from the history of the lines they replace (`--staged`, `--base`, `--branch`); works offline
 - [x] Honour `blame.ignoreRevsFile` / `.git-blame-ignore-revs` (`--ignore-revs-file`, `--no-ignore-revs`) so bulk reformatting commits drop out of a line's history
+- [x] `--hotspots` honours the ignore-revs list: listed commits move lines but add no rewrite and are never a line's last change

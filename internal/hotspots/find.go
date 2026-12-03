@@ -27,6 +27,9 @@ type Options struct {
 	Exclude []string
 	// MinChanges is the smallest revision count worth reporting; below 2 means 2.
 	MinChanges int
+	// Ignore, when set, names commits (by full SHA) that add no revision to the
+	// lines they touch, such as bulk reformatting.
+	Ignore func(sha string) bool
 }
 
 // Hotspot is a run of adjacent lines that share a revision count.
@@ -108,7 +111,7 @@ func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	counts, stamps, err := ReplayStamped(strings.NewReader(out), o.Since)
+	counts, stamps, err := ReplayWith(strings.NewReader(out), ReplayOptions{Since: o.Since, Ignore: o.Ignore})
 	if err != nil {
 		return Result{}, err
 	}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/arinjaysaxena/git-why/internal/gitx"
 	"github.com/arinjaysaxena/git-why/internal/hotspots"
+	"github.com/arinjaysaxena/git-why/internal/ignorerevs"
 )
 
 const defaultHotspotLimit = 20
@@ -35,7 +36,18 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 	}
 	git := gitx.New(top)
 	threads := mirrorThreads(ctx, git, o.hooks)
-	res, err := hotspots.Find(ctx, git, hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, MinChanges: o.MinChanges, Exclude: o.Exclude, Threads: threads})
+	hopts := hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, MinChanges: o.MinChanges, Exclude: o.Exclude, Threads: threads}
+	if !o.NoIgnoreRevs {
+		set, err := ignorerevs.Load(ctx, git, top, o.IgnoreRevsFile)
+		if err != nil {
+			return usagef("%v", err)
+		}
+		if set.Len() > 0 {
+			hopts.Ignore = set.Contains
+			notice("not counting the commits listed in %s as rewrites", set.Source)
+		}
+	}
+	res, err := hotspots.Find(ctx, git, hopts)
 	if err != nil {
 		return err
 	}

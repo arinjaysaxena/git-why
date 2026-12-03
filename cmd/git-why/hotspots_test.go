@@ -264,3 +264,27 @@ func TestMdCode(t *testing.T) {
 		}
 	}
 }
+
+func TestHotspotsSkipCommitsFromIgnoreRevsFile(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("f.txt", "name\nmax = 1\n").Commit("one")
+	r.Write("f.txt", "name\nmax = 2\n").Commit("two")
+	fmtSHA := r.Write("f.txt", "name\n  max = 2\n").Commit("reformat")
+	r.Write(".git-blame-ignore-revs", "# formatting\n"+fmtSHA+"\n").Commit("ignore list")
+
+	out, errOut, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "2×") || strings.Contains(out, "3×") {
+		t.Errorf("the reformat should not count:\n%s", out)
+	}
+	if !strings.Contains(errOut, "not counting the commits listed in .git-blame-ignore-revs") {
+		t.Errorf("notice missing: %q", errOut)
+	}
+
+	out, _, err = runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, NoIgnoreRevs: true})
+	if err != nil || !strings.Contains(out, "3×") {
+		t.Errorf("--no-ignore-revs must count every commit: %v\n%s", err, out)
+	}
+}

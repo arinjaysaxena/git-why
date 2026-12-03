@@ -37,6 +37,22 @@ type Stamps map[string][]int64
 
 // ReplayStamped is Replay that also records when each line was last rewritten.
 func ReplayStamped(r io.Reader, since time.Time) (Counts, Stamps, error) {
+	return ReplayWith(r, ReplayOptions{Since: since})
+}
+
+// ReplayOptions tune ReplayWith.
+type ReplayOptions struct {
+	// Since adds no revision for commits older than this; zero counts all.
+	Since time.Time
+	// Ignore, when set, is asked for each commit's full SHA. Commits it accepts
+	// (bulk reformatting, mass renames) still move lines around but add no
+	// revision and do not become a line's last-changed time.
+	Ignore func(sha string) bool
+}
+
+// ReplayWith is ReplayStamped with options.
+func ReplayWith(r io.Reader, opt ReplayOptions) (Counts, Stamps, error) {
+	since := opt.Since
 	counts := Counts{}
 	stamps := Stamps{}
 	sc := bufio.NewScanner(r)
@@ -45,6 +61,7 @@ func ReplayStamped(r io.Reader, since time.Time) (Counts, Stamps, error) {
 	var (
 		weight       = 1
 		commitTime   int64
+		ignored      bool
 		oldPath      string
 		newPath      string
 		renameFrom   string
@@ -76,6 +93,10 @@ func ReplayStamped(r io.Reader, since time.Time) (Counts, Stamps, error) {
 			commitTime = ts
 			weight = 1
 			if !since.IsZero() && time.Unix(ts, 0).Before(since) {
+				weight = 0
+			}
+			ignored = opt.Ignore != nil && opt.Ignore(f[0])
+			if ignored {
 				weight = 0
 			}
 			oldPath, newPath, isNew, isDel = "", "", false, false
@@ -121,7 +142,11 @@ func ReplayStamped(r io.Reader, since time.Time) (Counts, Stamps, error) {
 				return nil, nil, err
 			}
 			counts[path] = applyHunk(counts[path], c, b, d, weight)
-			stamps[path] = applyStamp(stamps[path], c, b, d, commitTime)
+			if ignored {
+				stamps[path] = applyStampKeeping(stamps[path], c, b, d)
+			} else {
+				stamps[path] = applyStamp(stamps[path], c, b, d, commitTime)
+			}
 			oldLeft, newLeft = b, d
 		}
 	}
@@ -225,6 +250,30 @@ func applyStamp(stamps []int64, c, b, d int, ts int64) []int64 {
 	repl := make([]int64, d)
 	for i := range repl {
 		repl[i] = ts
+	}
+	return slices.Replace(stamps, idx, idx+b, repl...)
+}
+
+// applyStampKeeping is applyStamp for an ignored commit: the d new lines keep
+// the newest time among the b lines they replace (zero when none existed).
+func applyStampKeeping(stamps []int64, c, b, d int) []int64 {
+	idx := c - 1
+	if d == 0 {
+		idx = c
+	}
+	if idx < 0 {
+		idx = 0
+	}
+	for len(stamps) < idx+b {
+		stamps = append(stamps, 0)
+	}
+	var newest int64
+	for _, v := range stamps[idx : idx+b] {
+		newest = max(newest, v)
+	}
+	repl := make([]int64, d)
+	for i := range repl {
+		repl[i] = newest
 	}
 	return slices.Replace(stamps, idx, idx+b, repl...)
 }
