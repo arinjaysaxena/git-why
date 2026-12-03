@@ -327,3 +327,42 @@ func TestTUIFlagConflicts(t *testing.T) {
 		}
 	}
 }
+
+func TestAnalyzeLeavesOutCommitsFromTheIgnoreRevsFile(t *testing.T) {
+	s := pipelinetest.NewRetry(t)
+	capSHA := s.SHAs[1]
+	s.Repo.Write(".git-blame-ignore-revs", "# reformat\n"+capSHA+" # cap retries\n")
+
+	out, errOut, err := runIn(t, s.Repo.Dir(), options{Raw: true, Targets: []string{s.Path + ":4"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "Cap retries to avoid thundering herd") || !strings.Contains(out, "maxAttempts := 3") {
+		t.Errorf("ignored commit still listed:\n%s", out)
+	}
+	if !strings.Contains(errOut, "left out 1 commit listed in .git-blame-ignore-revs") {
+		t.Errorf("no notice about the ignored commit: %q", errOut)
+	}
+
+	out, errOut, err = runIn(t, s.Repo.Dir(), options{Raw: true, NoIgnoreRevs: true, Targets: []string{s.Path + ":4"}})
+	if err != nil || !strings.Contains(out, "Cap retries to avoid thundering herd") || errOut != "" {
+		t.Errorf("--no-ignore-revs should keep every commit: err=%v errOut=%q\n%s", err, errOut, out)
+	}
+}
+
+func TestAnalyzeIgnoreRevsFileFlag(t *testing.T) {
+	s := pipelinetest.NewRetry(t)
+	s.Repo.Write("elsewhere.txt", s.SHAs[1][:12]+"\n")
+
+	out, _, err := runIn(t, s.Repo.Dir(), options{Raw: true, IgnoreRevsFile: "elsewhere.txt", Targets: []string{s.Path + ":4"}})
+	if err != nil || strings.Contains(out, "Cap retries") {
+		t.Errorf("abbreviated name in --ignore-revs-file not honoured: err=%v\n%s", err, out)
+	}
+	if _, _, err := runIn(t, s.Repo.Dir(), options{Raw: true, IgnoreRevsFile: "nope.txt", Targets: []string{s.Path + ":4"}}); err == nil {
+		t.Error("a missing --ignore-revs-file must fail")
+	}
+	o := options{NoIgnoreRevs: true, IgnoreRevsFile: "x"}
+	if err := o.validate(); err == nil {
+		t.Error("--ignore-revs-file with --no-ignore-revs should be a usage error")
+	}
+}

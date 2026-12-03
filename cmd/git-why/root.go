@@ -63,10 +63,14 @@ type options struct {
 	// ByFile makes --hotspots rank files by total rewrites instead of listing line runs.
 	ByFile bool
 	// Exclude lists pathspec patterns --hotspots leaves out.
-	Exclude   []string
-	NoCache   bool
-	ModelName string
-	BaseURL   string
+	Exclude []string
+	// IgnoreRevsFile names a list of commits to leave out of the history; empty means the repository default.
+	IgnoreRevsFile string
+	// NoIgnoreRevs disables the ignore list entirely.
+	NoIgnoreRevs bool
+	NoCache      bool
+	ModelName    string
+	BaseURL      string
 
 	// SinceTime is Since parsed; zero when unset.
 	SinceTime time.Time
@@ -92,6 +96,9 @@ func (o *options) validate() error {
 	}
 	if formats > 1 {
 		return usagef("--raw, --json, --markdown and --hover cannot be combined")
+	}
+	if o.NoIgnoreRevs && o.IgnoreRevsFile != "" {
+		return usagef("--ignore-revs-file and --no-ignore-revs cannot be combined")
 	}
 	if !o.Diff && (o.Staged || o.DiffBase != "" || o.Branch) {
 		return usagef("--staged, --base and --branch only apply to --diff")
@@ -247,6 +254,8 @@ func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	f.BoolVar(&o.JSON, "json", false, "print the evidence graph as JSON")
 	f.IntVar(&o.Depth, "depth", defaultDepth, "maximum number of commits to walk")
 	f.StringVar(&o.Since, "since", "", "ignore history older than this date (YYYY-MM-DD) or age (90d, 6w, 3m, 2y)")
+	f.StringVar(&o.IgnoreRevsFile, "ignore-revs-file", "", "leave out the commits listed in this file (git blame format); default: blame.ignoreRevsFile or .git-blame-ignore-revs")
+	f.BoolVar(&o.NoIgnoreRevs, "no-ignore-revs", false, "do not leave out commits listed in an ignore-revs file")
 	f.BoolVar(&o.NoNetwork, "no-network", false, "use local git history only")
 	f.BoolVar(&o.NoCache, "no-cache", false, "do not read or write the on-disk response cache")
 	f.StringVar(&o.ModelName, "model", "", "model name for the write-up (overrides GIT_WHY_MODEL)")

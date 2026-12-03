@@ -16,6 +16,7 @@ import (
 	"github.com/arinjaysaxena/git-why/internal/cache"
 	"github.com/arinjaysaxena/git-why/internal/forge"
 	"github.com/arinjaysaxena/git-why/internal/gitx"
+	"github.com/arinjaysaxena/git-why/internal/ignorerevs"
 	"github.com/arinjaysaxena/git-why/internal/narrate"
 	"github.com/arinjaysaxena/git-why/internal/pipeline"
 	"github.com/arinjaysaxena/git-why/internal/rank"
@@ -97,6 +98,12 @@ func analyzeIn(ctx context.Context, cwd string, out io.Writer, o *options) error
 	req := pipeline.Request{Target: tgt, Depth: depth}
 	if !o.SinceTime.IsZero() {
 		req.Since = &o.SinceTime
+	}
+	if !o.NoIgnoreRevs {
+		req.Ignore, err = ignorerevs.Load(ctx, cfg.Git, top, o.IgnoreRevsFile)
+		if err != nil {
+			return usagef("%v", err)
+		}
 	}
 	res, err := pipeline.Run(ctx, cfg, req)
 	if err != nil {

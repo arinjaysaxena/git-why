@@ -18,6 +18,7 @@ import (
 	"github.com/arinjaysaxena/git-why/internal/forge"
 	"github.com/arinjaysaxena/git-why/internal/gitx"
 	"github.com/arinjaysaxena/git-why/internal/history"
+	"github.com/arinjaysaxena/git-why/internal/ignorerevs"
 	"github.com/arinjaysaxena/git-why/internal/rank"
 	"github.com/arinjaysaxena/git-why/internal/target"
 )
@@ -49,6 +50,8 @@ type Request struct {
 	Rev    string
 	Depth  int
 	Since  *time.Time
+	// Ignore lists commits (bulk reformatting, mass renames) to leave out of the history.
+	Ignore *ignorerevs.Set
 }
 
 // Result is everything an output format needs.
@@ -82,11 +85,17 @@ func Run(ctx context.Context, cfg Config, req Request) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	var ignored int
+	walk.Commits, ignored = dropIgnored(walk.Commits, req.Ignore)
 	content, err := cfg.Git.ShowFile(ctx, rev, resolved.Path)
 	if err != nil {
 		return nil, fmt.Errorf("read %s at %s: %w", resolved.Path, rev, err)
 	}
 	res := &Result{Resolved: resolved, Rev: rev, Stop: walk.Stop, Code: sliceLines(content, resolved.Start, resolved.End), Online: cfg.Forge != nil}
+
+	if ignored > 0 {
+		res.Notices = append(res.Notices, fmt.Sprintf("left out %s listed in %s", plural(ignored, "commit", "commits"), req.Ignore.Source))
+	}
 
 	in := evidence.Input{
 		Owner: cfg.Owner, Repo: cfg.Repo, Commits: walk.Commits, Paths: walk.Paths(),
@@ -101,7 +110,7 @@ func Run(ctx context.Context, cfg Config, req Request) (*Result, error) {
 			f.workers = defaultWorkers
 		}
 		f.fill(ctx, &in)
-		res.Notices = f.notices()
+		res.Notices = append(res.Notices, f.notices()...)
 	}
 	res.Full, err = evidence.Build(in)
 	if err != nil {
@@ -239,4 +248,25 @@ func (f *fetcher) fill(ctx context.Context, in *evidence.Input) {
 			}
 		}
 	}
+}
+
+// dropIgnored removes the commits named by set and reports how many it removed.
+func dropIgnored(commits []history.Commit, set *ignorerevs.Set) ([]history.Commit, int) {
+	if set.Len() == 0 {
+		return commits, 0
+	}
+	kept := make([]history.Commit, 0, len(commits))
+	for _, c := range commits {
+		if !set.Contains(c.SHA) {
+			kept = append(kept, c)
+		}
+	}
+	return kept, len(commits) - len(kept)
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, one)
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }
