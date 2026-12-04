@@ -166,7 +166,7 @@ func printHotspots(out io.Writer, o *options, res hotspots.Result) error {
 func csvHotspots(out io.Writer, o *options, res hotspots.Result) error {
 	w := csv.NewWriter(out)
 	var rows [][]string
-	num := func(n int) string { return strconv.Itoa(n) }
+	num := strconv.Itoa
 	switch {
 	case o.ByDir > 0:
 		rows = append(rows, []string{"rewrites", "dir", "files", "lines", "peak"})
