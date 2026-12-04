@@ -143,6 +143,9 @@ type Result struct {
 	Hotspots []Hotspot
 	// Files ranks every churned file by total rewrites, most first, limited like Hotspots.
 	Files []FileStat
+	// Worst is the run with the most revisions of all runs found, before Limit and ordering by recency are
+	// applied; nil when there is none.
+	Worst *Hotspot
 	// Dirs ranks directories by total rewrites when Options.DirDepth is set, limited like Hotspots.
 	Dirs []DirStat
 	// Skipped lists files whose replayed line count disagreed with HEAD
@@ -255,6 +258,15 @@ func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
 		}
 		return a.Start < b.Start
 	})
+	if len(res.Hotspots) > 0 {
+		worst := res.Hotspots[0]
+		for _, h := range res.Hotspots[1:] {
+			if h.Changes > worst.Changes {
+				worst = h
+			}
+		}
+		res.Worst = &worst
+	}
 	if len(res.Hotspots) > o.Limit {
 		res.Hotspots = res.Hotspots[:o.Limit]
 	}

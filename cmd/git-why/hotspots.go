@@ -26,13 +26,36 @@ type hotspotsJSON struct {
 }
 
 // runHotspots lists the lines of the repository that were rewritten most often.
-// It reads local history only, so it works offline and needs no token.
+// It reads local history only, so it works offline and needs no token. With --fail-above the report is
+// printed first and the returned error then tells the caller to exit with status 1.
 func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options, notice func(string, ...any)) error {
+	res, err := findHotspots(ctx, top, cwd, o, notice)
+	if err != nil {
+		return err
+	}
+	gate := hotspotGate(res.Worst, o.FailAbove)
+	if err := printHotspots(out, o, res); err != nil {
+		return err
+	}
+	return gate
+}
+
+// hotspotGate returns an error naming the most rewritten line when it was rewritten more than limit times.
+// A limit of zero disables the check. It looks at every line run found, not only at the ones listed.
+func hotspotGate(worst *hotspots.Hotspot, limit int) error {
+	if limit <= 0 || worst == nil || worst.Changes <= limit {
+		return nil
+	}
+	return fmt.Errorf("--fail-above %d: %s was rewritten %s", limit, worst.Describe(), count(worst.Changes, "time", "times"))
+}
+
+// findHotspots replays the history and ranks the result.
+func findHotspots(ctx context.Context, top, cwd string, o *options, notice func(string, ...any)) (hotspots.Result, error) {
 	var paths []string
 	for _, p := range o.Targets {
 		rel, err := repoPath(top, cwd, p)
 		if err != nil {
-			return usagef("%v", err)
+			return hotspots.Result{}, usagef("%v", err)
 		}
 		paths = append(paths, rel)
 	}
@@ -42,7 +65,7 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 	if !o.NoIgnoreRevs {
 		set, err := ignorerevs.Load(ctx, git, top, o.IgnoreRevsFile)
 		if err != nil {
-			return usagef("%v", err)
+			return hotspots.Result{}, usagef("%v", err)
 		}
 		if set.Len() > 0 {
 			hopts.Ignore = set.Contains
@@ -51,11 +74,17 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 	}
 	res, err := hotspots.Find(ctx, git, hopts)
 	if err != nil {
-		return err
+		return hotspots.Result{}, err
 	}
 	if len(res.Skipped) > 0 {
 		notice("skipped %d file(s) whose history could not be replayed reliably: %s", len(res.Skipped), strings.Join(res.Skipped, ", "))
 	}
+	return res, nil
+}
+
+// printHotspots writes the report in the format the options ask for.
+func printHotspots(out io.Writer, o *options, res hotspots.Result) error {
+	var err error
 	if o.ByFile || o.ByDir > 0 {
 		res.Hotspots = nil
 	}

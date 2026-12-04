@@ -79,3 +79,4 @@ Rules for v1:
 - [x] `--hotspots` honours the ignore-revs list: listed commits move lines but add no rewrite and are never a line's last change
 - [x] `--hotspots --sort recent`: list line runs by when they were last rewritten instead of by rewrite count
 - [x] `--hotspots --by-dir N`: rank directories (cut to N path segments) by total rewrites, in text, `--markdown` and `--json` (`dirs`)
+- [x] `--hotspots --fail-above N`: print the report, then exit 1 when any line was rewritten more than N times (CI gate)

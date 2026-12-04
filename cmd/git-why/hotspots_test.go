@@ -92,6 +92,8 @@ func TestHotspotsFlagValidation(t *testing.T) {
 		{"--hotspots", "--by-dir", "1", "--by-file"},
 		{"--hotspots", "--by-dir", "1", "--sort", "recent"},
 		{"--by-dir", "1", "x.go:1"},
+		{"--hotspots", "--fail-above", "-2"},
+		{"--fail-above", "3", "x.go:1"},
 		{"--sort", "recent", "x.go:1"},
 	} {
 		var so, se bytes.Buffer
@@ -394,5 +396,44 @@ func TestHotspotsByDirEmptyHistory(t *testing.T) {
 	}
 	if !strings.Contains(out, "No line has been rewritten more than once.") {
 		t.Errorf("output: %q", out)
+	}
+}
+
+func TestHotspotsFailAbovePrintsThenFails(t *testing.T) {
+	r := hotspotRepo(t) // max = 3 was revised three times
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, FailAbove: 2})
+	if err == nil || !strings.Contains(err.Error(), "--fail-above 2: svc/limits.txt:2 was rewritten 3 times") {
+		t.Fatalf("err = %v", err)
+	}
+	var ue *usageError
+	if errors.As(err, &ue) {
+		t.Errorf("a failed gate is not a usage error")
+	}
+	if !strings.Contains(out, "svc/limits.txt:2") {
+		t.Errorf("the report must still be printed:\n%s", out)
+	}
+	if _, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, FailAbove: 3}); err != nil {
+		t.Errorf("3 rewrites do not exceed a limit of 3: %v", err)
+	}
+}
+
+func TestHotspotsFailAboveSeesRunsOutsideTheLimitedList(t *testing.T) {
+	r := hotspotRepo(t)
+	// Newest-first with a limit of one lists misc.txt, but the worst run is in svc/limits.txt.
+	_, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 1, Sort: "recent", FailAbove: 2})
+	if err == nil || !strings.Contains(err.Error(), "svc/limits.txt:2") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestHotspotsFailAboveWithByFileAndJSON(t *testing.T) {
+	r := hotspotRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, ByFile: true, JSON: true, FailAbove: 1})
+	if err == nil {
+		t.Fatal("expected the gate to fail")
+	}
+	var doc hotspotsJSON
+	if jerr := json.Unmarshal([]byte(out), &doc); jerr != nil {
+		t.Fatalf("the document must stay valid JSON: %v\n%s", jerr, out)
 	}
 }
