@@ -36,7 +36,7 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 	}
 	git := gitx.New(top)
 	threads := mirrorThreads(ctx, git, o.hooks)
-	hopts := hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, MinChanges: o.MinChanges, Exclude: o.Exclude, Threads: threads}
+	hopts := hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, MinChanges: o.MinChanges, Exclude: o.Exclude, Threads: threads, Recent: o.Sort == "recent"}
 	if !o.NoIgnoreRevs {
 		set, err := ignorerevs.Load(ctx, git, top, o.IgnoreRevsFile)
 		if err != nil {

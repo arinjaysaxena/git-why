@@ -383,3 +383,30 @@ func TestFindIgnoresReformattingCommit(t *testing.T) {
 		t.Fatalf("ignoring the reformat: %+v %v", res.Hotspots, err)
 	}
 }
+
+func TestFindRecentOrdersByLastRewriteAndKeepsUnknownDatesLast(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("old.txt", "a\nb\n").Commit("old one")
+	r.Write("old.txt", "a\nb2\n").Commit("old two")
+	r.Write("old.txt", "a\nb3\n").Commit("old three")
+	r.Write("new.txt", "x\ny\n").Commit("new one")
+	r.Write("new.txt", "x\ny2\n").Commit("new two")
+
+	byCount, err := Find(context.Background(), gitx.New(r.Dir()), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(byCount.Hotspots) != 2 || byCount.Hotspots[0].File != "old.txt" {
+		t.Fatalf("by count: %+v", byCount.Hotspots)
+	}
+	recent, err := Find(context.Background(), gitx.New(r.Dir()), Options{Recent: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recent.Hotspots) != 2 || recent.Hotspots[0].File != "new.txt" || recent.Hotspots[1].File != "old.txt" {
+		t.Fatalf("recent: %+v", recent.Hotspots)
+	}
+	if recent.Hotspots[0].LastChanged <= recent.Hotspots[1].LastChanged {
+		t.Errorf("dates not descending: %q then %q", recent.Hotspots[0].LastChanged, recent.Hotspots[1].LastChanged)
+	}
+}

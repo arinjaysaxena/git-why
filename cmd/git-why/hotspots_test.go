@@ -86,6 +86,9 @@ func TestHotspotsFlagValidation(t *testing.T) {
 		{"--hotspots", "--since", "yesterday"},
 		{"--exclude", "vendor", "x.go:1"},
 		{"--hotspots", "--exclude", ""},
+		{"--hotspots", "--sort", "newest"},
+		{"--hotspots", "--by-file", "--sort", "recent"},
+		{"--sort", "recent", "x.go:1"},
 	} {
 		var so, se bytes.Buffer
 		cmd := newRootCmd(&so, &se, func(_ io.Writer, _ *options) error { return nil })
@@ -286,5 +289,29 @@ func TestHotspotsSkipCommitsFromIgnoreRevsFile(t *testing.T) {
 	out, _, err = runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, NoIgnoreRevs: true})
 	if err != nil || !strings.Contains(out, "3×") {
 		t.Errorf("--no-ignore-revs must count every commit: %v\n%s", err, out)
+	}
+}
+
+func TestHotspotsSortRecentPutsTheNewestRewriteFirst(t *testing.T) {
+	r := hotspotRepo(t)
+	first := func(opts options) string {
+		t.Helper()
+		out, _, err := runIn(t, r.Dir(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		if len(lines) < 2 {
+			t.Fatalf("want at least two hotspots, got %q", out)
+		}
+		return lines[0]
+	}
+	byCount := first(options{Hotspots: true, Limit: 10})
+	if !strings.Contains(byCount, "svc/limits.txt") {
+		t.Errorf("default order should start with the most rewritten line: %q", byCount)
+	}
+	recent := first(options{Hotspots: true, Limit: 10, Sort: "recent"})
+	if !strings.Contains(recent, "misc.txt") {
+		t.Errorf("--sort recent should start with the newest rewrite: %q", recent)
 	}
 }

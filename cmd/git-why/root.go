@@ -60,6 +60,8 @@ type options struct {
 	Limit int
 	// MinChanges is the smallest rewrite count --hotspots reports.
 	MinChanges int
+	// Sort orders --hotspots lines: "changes" (default) or "recent".
+	Sort string
 	// ByFile makes --hotspots rank files by total rewrites instead of listing line runs.
 	ByFile bool
 	// Exclude lists pathspec patterns --hotspots leaves out.
@@ -123,13 +125,18 @@ func (o *options) validate() error {
 			return usagef("--tui browses the evidence of one target and cannot be combined with --hotspots or --pr")
 		}
 	}
-	if !o.Hotspots && (o.ByFile || o.MinChanges > 2 || len(o.Exclude) > 0) {
-		return usagef("--by-file, --min-changes and --exclude only apply to --hotspots")
+	if o.Sort != "" && o.Sort != "changes" && o.Sort != "recent" {
+		return usagef("--sort must be changes or recent, got %q", o.Sort)
+	}
+	if !o.Hotspots && (o.Sort == "recent" || o.ByFile || o.MinChanges > 2 || len(o.Exclude) > 0) {
+		return usagef("--by-file, --min-changes, --sort and --exclude only apply to --hotspots")
 	}
 	if o.Hotspots {
 		switch {
 		case o.MinChanges != 0 && o.MinChanges < 2:
 			return usagef("--min-changes must be at least 2, got %d", o.MinChanges)
+		case o.ByFile && o.Sort == "recent":
+			return usagef("--sort recent orders lines; --by-file ranks files by total rewrites")
 		case o.PR > 0 || o.Fn != "":
 			return usagef("--hotspots scans the whole repository and cannot be combined with --pr or --fn")
 		case o.Raw || o.Hover:
@@ -269,6 +276,7 @@ func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	f.IntVar(&o.Limit, "limit", defaultHotspotLimit, "maximum number of lines listed by --hotspots")
 	f.IntVar(&o.MinChanges, "min-changes", 2, "smallest number of revisions a line needs to be listed by --hotspots (at least 2)")
 	f.StringArrayVar(&o.Exclude, "exclude", nil, "with --hotspots, leave out files matching this git pathspec pattern, e.g. vendor or '*.lock' (repeatable)")
+	f.StringVar(&o.Sort, "sort", "changes", "with --hotspots, order lines by rewrite count (changes) or by when they were last rewritten (recent)")
 	f.BoolVar(&o.ByFile, "by-file", false, "with --hotspots, rank files by total rewrites instead of listing runs of lines")
 	f.BoolVar(&o.TUI, "tui", false, "browse the evidence graph interactively (commits, pull requests, issues, review comments)")
 	f.BoolVar(&o.Explain, "explain", false, "show relevance scores (debugging)")

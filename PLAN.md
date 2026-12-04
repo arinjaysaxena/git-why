@@ -77,3 +77,4 @@ Rules for v1:
 - [x] `git why --diff`: explain uncommitted, staged or branch changes from the history of the lines they replace (`--staged`, `--base`, `--branch`); works offline
 - [x] Honour `blame.ignoreRevsFile` / `.git-blame-ignore-revs` (`--ignore-revs-file`, `--no-ignore-revs`) so bulk reformatting commits drop out of a line's history
 - [x] `--hotspots` honours the ignore-revs list: listed commits move lines but add no rewrite and are never a line's last change
+- [x] `--hotspots --sort recent`: list line runs by when they were last rewritten instead of by rewrite count

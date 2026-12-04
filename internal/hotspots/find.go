@@ -30,6 +30,10 @@ type Options struct {
 	// Ignore, when set, names commits (by full SHA) that add no revision to the
 	// lines they touch, such as bulk reformatting.
 	Ignore func(sha string) bool
+	// Recent orders the line runs by the date they were last rewritten, newest first, instead of by
+	// revision count. Revision count, review threads and position then break ties. It does not affect
+	// the file ranking.
+	Recent bool
 }
 
 // Hotspot is a run of adjacent lines that share a revision count.
@@ -162,6 +166,13 @@ func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
 	}
 	sort.SliceStable(res.Hotspots, func(i, j int) bool {
 		a, b := res.Hotspots[i], res.Hotspots[j]
+		if o.Recent && a.LastChanged != b.LastChanged {
+			// ISO dates compare chronologically; an unknown date sorts after every known one.
+			if a.LastChanged == "" || b.LastChanged == "" {
+				return b.LastChanged == ""
+			}
+			return a.LastChanged > b.LastChanged
+		}
 		if a.Changes != b.Changes {
 			return a.Changes > b.Changes
 		}
