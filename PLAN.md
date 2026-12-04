@@ -1,6 +1,6 @@
 # git-why plan
 
-Status: v1 rebuild in progress (Go). Spec: [docs/DESIGN.md](docs/DESIGN.md).
+Status: v1.0.0 released; working on roadmap. Spec: [docs/DESIGN.md](docs/DESIGN.md).
 
 v0.1 was a Node prototype. v1 is a rewrite in Go as a single static binary, with a line-range history walker, a GitHub forge using GraphQL review threads, an evidence graph with relevance ranking, citation-checked narration and goreleaser packaging.
 
@@ -46,7 +46,7 @@ Rules for v1:
 
 ## Milestone 8: v1 release (2026-12-04)
 - [x] README rewrite: pitch, real example, install (`go install`, Homebrew, binaries), CLI reference, configuration, how it works
-- [ ] CHANGELOG, tag v1.0.0, release notes
+- [x] CHANGELOG, tag v1.0.0, release notes
 
 ### v1 acceptance criteria
 - [x] No JavaScript left in the repo; `go vet` and golangci-lint clean
@@ -55,7 +55,7 @@ Rules for v1:
 - [x] Narration never outputs an uncited sentence (tested with a fake model)
 - [x] Works with no token and with `--no-network`, with clear notices
 - [x] goreleaser snapshot builds all targets in CI
-- [ ] CI green on Linux, macOS and Windows
+- [x] CI green on Linux, macOS and Windows
 
 ## Roadmap (after v1, keep working down this list)
 - [x] GitLab forge client (merge requests, discussions, closing issues) behind the Forge interface
