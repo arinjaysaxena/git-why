@@ -34,6 +34,9 @@ type Options struct {
 	// revision count. Revision count, review threads and position then break ties. It does not affect
 	// the file ranking.
 	Recent bool
+	// DirDepth, when above zero, also totals the file ranking per directory, cut to this many path
+	// segments (Result.Dirs). Files at the top level are grouped under ".".
+	DirDepth int
 }
 
 // Hotspot is a run of adjacent lines that share a revision count.
@@ -61,6 +64,63 @@ type FileStat struct {
 	Peak int `json:"peak"`
 }
 
+// DirStat summarises the churn of the files under one directory.
+type DirStat struct {
+	// Dir is the directory cut to the requested depth, with forward slashes; "." holds top-level files.
+	Dir string `json:"dir"`
+	// Files is how many files under Dir have at least one line rewritten MinChanges times.
+	Files int `json:"files"`
+	// Lines, Rewrites and Peak total or maximise the FileStat values of those files.
+	Lines    int `json:"lines"`
+	Rewrites int `json:"rewrites"`
+	Peak     int `json:"peak"`
+}
+
+// GroupByDir totals files per directory of at most depth segments (a file's own name never counts as a
+// segment, so a/b/c.go at depth 1 is "a" and at depth 5 is "a/b"). The result is ranked like the file
+// ranking: by rewrites, then peak, then name.
+func GroupByDir(files []FileStat, depth int) []DirStat {
+	if depth < 1 {
+		depth = 1
+	}
+	byDir := map[string]*DirStat{}
+	for _, f := range files {
+		parts := strings.Split(f.File, "/")
+		parts = parts[:len(parts)-1]
+		if len(parts) > depth {
+			parts = parts[:depth]
+		}
+		dir := "."
+		if len(parts) > 0 {
+			dir = strings.Join(parts, "/")
+		}
+		d := byDir[dir]
+		if d == nil {
+			d = &DirStat{Dir: dir}
+			byDir[dir] = d
+		}
+		d.Files++
+		d.Lines += f.Lines
+		d.Rewrites += f.Rewrites
+		d.Peak = max(d.Peak, f.Peak)
+	}
+	out := make([]DirStat, 0, len(byDir))
+	for _, d := range byDir {
+		out = append(out, *d)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Rewrites != b.Rewrites {
+			return a.Rewrites > b.Rewrites
+		}
+		if a.Peak != b.Peak {
+			return a.Peak > b.Peak
+		}
+		return a.Dir < b.Dir
+	})
+	return out
+}
+
 // Thread is a review thread anchored on lines Start to End (1-based, inclusive) of File.
 type Thread struct {
 	File       string
@@ -83,6 +143,8 @@ type Result struct {
 	Hotspots []Hotspot
 	// Files ranks every churned file by total rewrites, most first, limited like Hotspots.
 	Files []FileStat
+	// Dirs ranks directories by total rewrites when Options.DirDepth is set, limited like Hotspots.
+	Dirs []DirStat
 	// Skipped lists files whose replayed line count disagreed with HEAD
 	// (unusual encodings or line endings) and so could not be trusted.
 	Skipped []string
@@ -156,6 +218,12 @@ func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
 		}
 		return a.File < b.File
 	})
+	if o.DirDepth > 0 {
+		res.Dirs = GroupByDir(res.Files, o.DirDepth)
+		if len(res.Dirs) > o.Limit {
+			res.Dirs = res.Dirs[:o.Limit]
+		}
+	}
 	if len(res.Files) > o.Limit {
 		res.Files = res.Files[:o.Limit]
 	}

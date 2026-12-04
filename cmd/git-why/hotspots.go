@@ -19,8 +19,10 @@ type hotspotsJSON struct {
 	SchemaVersion int                `json:"schemaVersion"`
 	Hotspots      []hotspots.Hotspot `json:"hotspots"`
 	// Files is present only with --by-file.
-	Files   []hotspots.FileStat `json:"files,omitempty"`
-	Skipped []string            `json:"skipped"`
+	Files []hotspots.FileStat `json:"files,omitempty"`
+	// Dirs is present only with --by-dir.
+	Dirs    []hotspots.DirStat `json:"dirs,omitempty"`
+	Skipped []string           `json:"skipped"`
 }
 
 // runHotspots lists the lines of the repository that were rewritten most often.
@@ -36,7 +38,7 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 	}
 	git := gitx.New(top)
 	threads := mirrorThreads(ctx, git, o.hooks)
-	hopts := hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, MinChanges: o.MinChanges, Exclude: o.Exclude, Threads: threads, Recent: o.Sort == "recent"}
+	hopts := hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, MinChanges: o.MinChanges, Exclude: o.Exclude, Threads: threads, Recent: o.Sort == "recent", DirDepth: o.ByDir}
 	if !o.NoIgnoreRevs {
 		set, err := ignorerevs.Load(ctx, git, top, o.IgnoreRevsFile)
 		if err != nil {
@@ -54,7 +56,7 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 	if len(res.Skipped) > 0 {
 		notice("skipped %d file(s) whose history could not be replayed reliably: %s", len(res.Skipped), strings.Join(res.Skipped, ", "))
 	}
-	if o.ByFile {
+	if o.ByFile || o.ByDir > 0 {
 		res.Hotspots = nil
 	}
 	if o.JSON {
@@ -63,6 +65,12 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 			doc.Files = res.Files
 			if doc.Files == nil {
 				doc.Files = []hotspots.FileStat{}
+			}
+		}
+		if o.ByDir > 0 {
+			doc.Dirs = res.Dirs
+			if doc.Dirs == nil {
+				doc.Dirs = []hotspots.DirStat{}
 			}
 		}
 		if doc.Hotspots == nil {
@@ -76,10 +84,16 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 		return enc.Encode(doc)
 	}
 	if o.Markdown {
+		if o.ByDir > 0 {
+			return markdownDirStats(out, res.Dirs)
+		}
 		if o.ByFile {
 			return markdownFileStats(out, res.Files)
 		}
 		return markdownHotspots(out, res.Hotspots)
+	}
+	if o.ByDir > 0 {
+		return printDirStats(out, res.Dirs)
 	}
 	if o.ByFile {
 		return printFileStats(out, res.Files)
@@ -177,6 +191,39 @@ func markdownFileStats(out io.Writer, files []hotspots.FileStat) error {
 	}
 	_, err := io.WriteString(out, b.String())
 	return err
+}
+
+// markdownDirStats prints the directory ranking as a markdown table.
+func markdownDirStats(out io.Writer, dirs []hotspots.DirStat) error {
+	if len(dirs) == 0 {
+		_, err := fmt.Fprintln(out, "No line has been rewritten more than once.")
+		return err
+	}
+	var b strings.Builder
+	b.WriteString("| Rewrites | Directory | Files | Lines | Peak |\n| ---: | --- | ---: | ---: | ---: |\n")
+	for _, d := range dirs {
+		fmt.Fprintf(&b, "| %d | %s | %d | %d | %d× |\n", d.Rewrites, mdCode(d.Dir), d.Files, d.Lines, d.Peak)
+	}
+	_, err := io.WriteString(out, b.String())
+	return err
+}
+
+// printDirStats lists the most rewritten directories, one per line.
+func printDirStats(out io.Writer, dirs []hotspots.DirStat) error {
+	if len(dirs) == 0 {
+		_, err := fmt.Fprintln(out, "No line has been rewritten more than once.")
+		return err
+	}
+	width := 0
+	for _, d := range dirs {
+		width = max(width, len(d.Dir))
+	}
+	for _, d := range dirs {
+		if _, err := fmt.Fprintf(out, "%5d  %-*s  %s, %s, peak %d×\n", d.Rewrites, width, d.Dir, count(d.Files, "file", "files"), count(d.Lines, "line", "lines"), d.Peak); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // printFileStats lists the most rewritten files, one per line.

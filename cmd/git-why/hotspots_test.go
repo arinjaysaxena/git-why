@@ -88,6 +88,10 @@ func TestHotspotsFlagValidation(t *testing.T) {
 		{"--hotspots", "--exclude", ""},
 		{"--hotspots", "--sort", "newest"},
 		{"--hotspots", "--by-file", "--sort", "recent"},
+		{"--hotspots", "--by-dir", "-1"},
+		{"--hotspots", "--by-dir", "1", "--by-file"},
+		{"--hotspots", "--by-dir", "1", "--sort", "recent"},
+		{"--by-dir", "1", "x.go:1"},
 		{"--sort", "recent", "x.go:1"},
 	} {
 		var so, se bytes.Buffer
@@ -313,5 +317,82 @@ func TestHotspotsSortRecentPutsTheNewestRewriteFirst(t *testing.T) {
 	recent := first(options{Hotspots: true, Limit: 10, Sort: "recent"})
 	if !strings.Contains(recent, "misc.txt") {
 		t.Errorf("--sort recent should start with the newest rewrite: %q", recent)
+	}
+}
+
+func dirRepo(t *testing.T) *testrepo.Repo {
+	t.Helper()
+	r := testrepo.New(t)
+	r.Write("svc/api/a.txt", "x\ny = 1\n").Write("svc/db/b.txt", "x\nz = 1\n").Write("top.txt", "x\nw = 1\n").Commit("one")
+	r.Write("svc/api/a.txt", "x\ny = 2\n").Write("svc/db/b.txt", "x\nz = 2\n").Write("top.txt", "x\nw = 2\n").Commit("two")
+	r.Write("svc/api/a.txt", "x\ny = 3\n").Commit("three")
+	return r
+}
+
+func TestHotspotsByDirGroupsAtTheRequestedDepth(t *testing.T) {
+	r := dirRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, ByDir: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("output:\n%s", out)
+	}
+	// svc: a.txt 2 rewrites + b.txt 1 = 3 over 2 files; the top-level file is "." with 1.
+	if !strings.Contains(lines[0], "svc") || !strings.HasPrefix(strings.TrimSpace(lines[0]), "3") || !strings.Contains(lines[0], "2 files, 2 lines, peak 3×") {
+		t.Errorf("first line: %q", lines[0])
+	}
+	if !strings.Contains(lines[1], ".") || !strings.Contains(lines[1], "1 file, 1 line, peak 2×") {
+		t.Errorf("second line: %q", lines[1])
+	}
+	out, _, err = runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, ByDir: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "svc/api") || !strings.Contains(out, "svc/db") {
+		t.Errorf("depth 2 output:\n%s", out)
+	}
+}
+
+func TestHotspotsByDirLimitAppliesAfterGrouping(t *testing.T) {
+	r := dirRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 1, ByDir: 1, JSON: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc hotspotsJSON
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if len(doc.Hotspots) != 0 || len(doc.Files) != 0 || len(doc.Dirs) != 1 || doc.Dirs[0].Dir != "svc" || doc.Dirs[0].Rewrites != 3 || doc.Dirs[0].Files != 2 {
+		t.Fatalf("doc = %+v", doc)
+	}
+	if !strings.Contains(out, `"hotspots": []`) {
+		t.Errorf("hotspots must stay an empty array:\n%s", out)
+	}
+}
+
+func TestHotspotsByDirMarkdown(t *testing.T) {
+	r := dirRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, ByDir: 1, Markdown: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "| Rewrites | Directory | Files | Lines | Peak |\n| ---: | --- | ---: | ---: | ---: |\n| 3 | `svc` | 2 | 2 | 3× |\n| 1 | `.` | 1 | 1 | 2× |\n"
+	if out != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestHotspotsByDirEmptyHistory(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("a/x.txt", "one\n").Commit("only")
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, ByDir: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "No line has been rewritten more than once.") {
+		t.Errorf("output: %q", out)
 	}
 }

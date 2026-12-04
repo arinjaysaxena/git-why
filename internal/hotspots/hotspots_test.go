@@ -2,6 +2,7 @@ package hotspots
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -408,5 +409,34 @@ func TestFindRecentOrdersByLastRewriteAndKeepsUnknownDatesLast(t *testing.T) {
 	}
 	if recent.Hotspots[0].LastChanged <= recent.Hotspots[1].LastChanged {
 		t.Errorf("dates not descending: %q then %q", recent.Hotspots[0].LastChanged, recent.Hotspots[1].LastChanged)
+	}
+}
+
+func TestGroupByDir(t *testing.T) {
+	files := []FileStat{
+		{File: "a/b/c.go", Lines: 2, Rewrites: 5, Peak: 4},
+		{File: "a/b/d.go", Lines: 1, Rewrites: 1, Peak: 2},
+		{File: "a/e.go", Lines: 1, Rewrites: 3, Peak: 3},
+		{File: "top.go", Lines: 1, Rewrites: 9, Peak: 6},
+		{File: "z/x.go", Lines: 1, Rewrites: 6, Peak: 2},
+	}
+	got := GroupByDir(files, 1)
+	want := []DirStat{
+		{Dir: ".", Files: 1, Lines: 1, Rewrites: 9, Peak: 6},
+		{Dir: "a", Files: 3, Lines: 4, Rewrites: 9, Peak: 4},
+		{Dir: "z", Files: 1, Lines: 1, Rewrites: 6, Peak: 2},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("depth 1:\n got %+v\nwant %+v", got, want)
+	}
+	deep := GroupByDir(files, 9)
+	if deep[1].Dir != "a/b" || deep[1].Rewrites != 6 || deep[3].Dir != "a" || deep[3].Files != 1 {
+		t.Fatalf("depth 9: %+v", deep)
+	}
+	if got := GroupByDir(files, 0); !reflect.DeepEqual(got, want) {
+		t.Errorf("depth 0 should behave like 1: %+v", got)
+	}
+	if len(GroupByDir(nil, 1)) != 0 {
+		t.Error("no files, no directories")
 	}
 }

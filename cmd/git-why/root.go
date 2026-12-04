@@ -64,6 +64,8 @@ type options struct {
 	Sort string
 	// ByFile makes --hotspots rank files by total rewrites instead of listing line runs.
 	ByFile bool
+	// ByDir, above zero, makes --hotspots rank directories (cut to this many path segments) by total rewrites.
+	ByDir int
 	// Exclude lists pathspec patterns --hotspots leaves out.
 	Exclude []string
 	// IgnoreRevsFile names a list of commits to leave out of the history; empty means the repository default.
@@ -128,13 +130,19 @@ func (o *options) validate() error {
 	if o.Sort != "" && o.Sort != "changes" && o.Sort != "recent" {
 		return usagef("--sort must be changes or recent, got %q", o.Sort)
 	}
-	if !o.Hotspots && (o.Sort == "recent" || o.ByFile || o.MinChanges > 2 || len(o.Exclude) > 0) {
-		return usagef("--by-file, --min-changes, --sort and --exclude only apply to --hotspots")
+	if !o.Hotspots && (o.Sort == "recent" || o.ByFile || o.ByDir != 0 || o.MinChanges > 2 || len(o.Exclude) > 0) {
+		return usagef("--by-file, --by-dir, --min-changes, --sort and --exclude only apply to --hotspots")
 	}
 	if o.Hotspots {
 		switch {
 		case o.MinChanges != 0 && o.MinChanges < 2:
 			return usagef("--min-changes must be at least 2, got %d", o.MinChanges)
+		case o.ByDir < 0:
+			return usagef("--by-dir must be at least 1, got %d", o.ByDir)
+		case o.ByDir > 0 && o.ByFile:
+			return usagef("--by-dir and --by-file are different rankings; pick one")
+		case o.ByDir > 0 && o.Sort == "recent":
+			return usagef("--sort recent orders lines; --by-dir ranks directories by total rewrites")
 		case o.ByFile && o.Sort == "recent":
 			return usagef("--sort recent orders lines; --by-file ranks files by total rewrites")
 		case o.PR > 0 || o.Fn != "":
@@ -278,6 +286,7 @@ func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	f.StringArrayVar(&o.Exclude, "exclude", nil, "with --hotspots, leave out files matching this git pathspec pattern, e.g. vendor or '*.lock' (repeatable)")
 	f.StringVar(&o.Sort, "sort", "changes", "with --hotspots, order lines by rewrite count (changes) or by when they were last rewritten (recent)")
 	f.BoolVar(&o.ByFile, "by-file", false, "with --hotspots, rank files by total rewrites instead of listing runs of lines")
+	f.IntVar(&o.ByDir, "by-dir", 0, "with --hotspots, rank directories (cut to N path segments) by total rewrites, e.g. --by-dir 2")
 	f.BoolVar(&o.TUI, "tui", false, "browse the evidence graph interactively (commits, pull requests, issues, review comments)")
 	f.BoolVar(&o.Explain, "explain", false, "show relevance scores (debugging)")
 	return cmd
