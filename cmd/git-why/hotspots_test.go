@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"io"
@@ -435,5 +436,100 @@ func TestHotspotsFailAboveWithByFileAndJSON(t *testing.T) {
 	var doc hotspotsJSON
 	if jerr := json.Unmarshal([]byte(out), &doc); jerr != nil {
 		t.Fatalf("the document must stay valid JSON: %v\n%s", jerr, out)
+	}
+}
+
+func csvRows(t *testing.T, out string) [][]string {
+	t.Helper()
+	rows, err := csv.NewReader(strings.NewReader(out)).ReadAll()
+	if err != nil {
+		t.Fatalf("invalid CSV: %v\n%s", err, out)
+	}
+	return rows
+}
+
+func TestHotspotsCSVLines(t *testing.T) {
+	r := hotspotRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, CSV: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := csvRows(t, out)
+	if len(rows) != 3 {
+		t.Fatalf("rows: %v", rows)
+	}
+	if strings.Join(rows[0], ",") != "changes,lastChanged,file,start,end,reviewThreads,text" {
+		t.Errorf("header: %v", rows[0])
+	}
+	if rows[1][0] != "3" || rows[1][2] != "svc/limits.txt" || rows[1][1] != "2024-01-04" || rows[1][6] != "max = 3" {
+		t.Errorf("first row: %v", rows[1])
+	}
+}
+
+func TestHotspotsCSVByFileAndByDir(t *testing.T) {
+	r := dirRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, ByFile: true, CSV: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := csvRows(t, out)
+	if strings.Join(rows[0], ",") != "rewrites,file,lines,peak" || len(rows) < 2 {
+		t.Errorf("by-file rows: %v", rows)
+	}
+	out, _, err = runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, ByDir: 1, CSV: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "rewrites,dir,files,lines,peak\n3,svc,2,2,3\n1,.,1,1,2\n"
+	if out != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestHotspotsCSVEmptyHistoryHasOnlyTheHeader(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("a.txt", "x\n").Commit("one")
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, CSV: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "changes,lastChanged,file,start,end,reviewThreads,text\n" {
+		t.Errorf("got %q", out)
+	}
+}
+
+func TestHotspotsCSVQuotesAndNeutralisesFormulas(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("f.txt", "=SUM(A1)\n").Commit("one")
+	r.Write("f.txt", "=SUM(A2), \"q\"\n").Commit("two")
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, CSV: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := csvRows(t, out)
+	if len(rows) != 2 || rows[1][6] != `'=SUM(A2), "q"` {
+		t.Errorf("rows: %q", rows)
+	}
+}
+
+func TestHotspotsCSVFlagCombinations(t *testing.T) {
+	for _, args := range [][]string{
+		{"--hotspots", "--csv", "--json"},
+		{"--hotspots", "--csv", "--markdown"},
+		{"--csv", "x.go:1"},
+	} {
+		var so, se bytes.Buffer
+		cmd := newRootCmd(&so, &se, func(_ io.Writer, _ *options) error { return nil })
+		cmd.SetArgs(args)
+		var ue *usageError
+		if err := cmd.Execute(); !errors.As(err, &ue) {
+			t.Errorf("%v: err = %v, want usage error", args, err)
+		}
+	}
+	var so, se bytes.Buffer
+	cmd := newRootCmd(&so, &se, func(_ io.Writer, o *options) error { return nil })
+	cmd.SetArgs([]string{"--hotspots", "--csv", "--by-file"})
+	if err := cmd.Execute(); err != nil {
+		t.Errorf("--hotspots --csv --by-file: %v", err)
 	}
 }

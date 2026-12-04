@@ -80,3 +80,4 @@ Rules for v1:
 - [x] `--hotspots --sort recent`: list line runs by when they were last rewritten instead of by rewrite count
 - [x] `--hotspots --by-dir N`: rank directories (cut to N path segments) by total rewrites, in text, `--markdown` and `--json` (`dirs`)
 - [x] `--hotspots --fail-above N`: print the report, then exit 1 when any line was rewritten more than N times (CI gate)
+- [x] `--hotspots --csv`: the line, file (`--by-file`) and directory (`--by-dir`) rankings as CSV for spreadsheets and scripts, with formula-neutralised cells

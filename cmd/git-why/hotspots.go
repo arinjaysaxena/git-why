@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/arinjaysaxena/git-why/internal/gitx"
@@ -112,6 +114,9 @@ func printHotspots(out io.Writer, o *options, res hotspots.Result) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(doc)
 	}
+	if o.CSV {
+		return csvHotspots(out, o, res)
+	}
 	if o.Markdown {
 		if o.ByDir > 0 {
 			return markdownDirStats(out, res.Dirs)
@@ -153,6 +158,44 @@ func printHotspots(out io.Writer, o *options, res hotspots.Result) error {
 		}
 	}
 	return nil
+}
+
+// csvHotspots prints the ranking the options select (directories, files or line runs) as CSV with a header row.
+// Fields that start with a spreadsheet formula character are prefixed with a quote so opening the file in a
+// spreadsheet cannot evaluate repository text as a formula.
+func csvHotspots(out io.Writer, o *options, res hotspots.Result) error {
+	w := csv.NewWriter(out)
+	var rows [][]string
+	num := func(n int) string { return strconv.Itoa(n) }
+	switch {
+	case o.ByDir > 0:
+		rows = append(rows, []string{"rewrites", "dir", "files", "lines", "peak"})
+		for _, d := range res.Dirs {
+			rows = append(rows, []string{num(d.Rewrites), csvSafe(d.Dir), num(d.Files), num(d.Lines), num(d.Peak)})
+		}
+	case o.ByFile:
+		rows = append(rows, []string{"rewrites", "file", "lines", "peak"})
+		for _, f := range res.Files {
+			rows = append(rows, []string{num(f.Rewrites), csvSafe(f.File), num(f.Lines), num(f.Peak)})
+		}
+	default:
+		rows = append(rows, []string{"changes", "lastChanged", "file", "start", "end", "reviewThreads", "text"})
+		for _, h := range res.Hotspots {
+			rows = append(rows, []string{num(h.Changes), h.LastChanged, csvSafe(h.File), num(h.Start), num(h.End), num(h.ReviewThreads), csvSafe(h.Text)})
+		}
+	}
+	if err := w.WriteAll(rows); err != nil {
+		return err
+	}
+	return w.Error()
+}
+
+// csvSafe neutralises cells that a spreadsheet would read as a formula.
+func csvSafe(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
 }
 
 // mdCode renders s as an inline code span that survives backticks and table pipes.

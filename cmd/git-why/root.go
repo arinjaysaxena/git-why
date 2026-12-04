@@ -35,8 +35,10 @@ type options struct {
 	Raw      bool
 	JSON     bool
 	Markdown bool
-	Hover    bool
-	Depth    int
+	// CSV, with --hotspots, prints the ranking as comma-separated values for spreadsheets and scripts.
+	CSV   bool
+	Hover bool
+	Depth int
 	// DepthSet reports that --depth was given explicitly, which disables the lower default without a token.
 	DepthSet  bool
 	Since     string
@@ -103,6 +105,14 @@ func (o *options) validate() error {
 	if formats > 1 {
 		return usagef("--raw, --json, --markdown and --hover cannot be combined")
 	}
+	if o.CSV {
+		switch {
+		case !o.Hotspots:
+			return usagef("--csv only applies to --hotspots")
+		case o.JSON || o.Markdown:
+			return usagef("--csv cannot be combined with --json or --markdown")
+		}
+	}
 	if o.NoIgnoreRevs && o.IgnoreRevsFile != "" {
 		return usagef("--ignore-revs-file and --no-ignore-revs cannot be combined")
 	}
@@ -152,7 +162,7 @@ func (o *options) validate() error {
 		case o.PR > 0 || o.Fn != "":
 			return usagef("--hotspots scans the whole repository and cannot be combined with --pr or --fn")
 		case o.Raw || o.Hover:
-			return usagef("--hotspots prints a plain list; only --json and --markdown are available as other formats")
+			return usagef("--hotspots prints a plain list; only --json, --markdown and --csv are available as other formats")
 		case o.Limit < 1:
 			return usagef("--limit must be at least 1, got %d", o.Limit)
 		}
@@ -269,6 +279,7 @@ func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	f.StringVar(&o.Fn, "fn", "", "analyze the function, method or type with this name")
 	f.BoolVar(&o.Raw, "raw", false, "print the evidence timeline only, without a model")
 	f.BoolVar(&o.Markdown, "markdown", false, "print the evidence timeline as markdown, without a model")
+	f.BoolVar(&o.CSV, "csv", false, "with --hotspots, print the ranking as CSV (header row included)")
 	f.BoolVar(&o.Hover, "hover", false, "print a compact markdown card (origin, last change, issues, top review remarks) for editor hovers")
 	f.BoolVar(&o.JSON, "json", false, "print the evidence graph as JSON")
 	f.IntVar(&o.Depth, "depth", defaultDepth, "maximum number of commits to walk")
