@@ -165,6 +165,14 @@ With `--by-commit` the `hotspots` array is empty and a `commits` array ranks the
 ]
 ```
 
+With `--by-author` the `hotspots` array is empty and an `authors` array ranks authors by the lines their commits wrote in place of existing lines, then by commits, files and name (authors are told apart by email, after `.mailmap`; `email` is omitted when git has none):
+
+```json
+"authors": [
+  { "name": "Ann Lee", "email": "ann@example.com", "lines": 412, "commits": 9, "files": 31 }
+]
+```
+
 `lines` counts the meaningful lines rewritten at least `--min-changes` times, `rewrites` sums their revision counts minus one, and `peak` is the highest revision count. Files are sorted by `rewrites`, then `peak`.
 
 `changes` is the number of commits on the first-parent history that rewrote the lines `start` to `end` (1-based, as of HEAD); adjacent lines with the same count form one entry. `lastChanged` is the UTC date of the newest commit that rewrote any line of the entry (omitted when unknown). Blank lines and lines without letters or digits are never listed. `skipped` names files whose replayed line count disagreed with HEAD and were left out. `reviewThreads` is present only when an offline mirror (`git why mirror sync`) holds review threads anchored on those lines. Hotspots are sorted by `changes`, then by `reviewThreads`, then by run length.

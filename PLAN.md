@@ -85,3 +85,4 @@ Rules for v1:
 - [x] `--hotspots --fail-file-above N`: CI gate on a file's total rewrites, alongside the per-line `--fail-above`
 - [x] `--hotspots --by-commit`: rank the commits that rewrote the most existing lines, in text, `--markdown`, `--csv` and `--json` (`commits`)
 - [x] `--hotspots --by-commit --ignore-revs`: print the biggest rewriting commits in ignore-revs file format (`--min-lines N`), ready to append to `.git-blame-ignore-revs`
+- [x] `--hotspots --by-author`: rank authors (by email, after `.mailmap`) by the existing lines their commits rewrote, in text, `--markdown`, `--csv` and `--json` (`authors`)

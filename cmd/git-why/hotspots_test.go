@@ -770,3 +770,84 @@ func TestHotspotsMinLines(t *testing.T) {
 		}
 	}
 }
+
+func authorRepo(t *testing.T) *testrepo.Repo {
+	t.Helper()
+	r := testrepo.New(t)
+	r.Write("a.txt", "one\ntwo\nthree\n").CommitAs("Ann", "ann@example.com", "add a")
+	r.Write("a.txt", "ONE\nTWO\nthree\n").CommitAs("Bob | Builder", "bob@example.com", "reformat")
+	r.Write("a.txt", "ONE\nTWO\nTHREE\n").CommitAs("=Cy", "cy@example.com", "shout")
+	return r
+}
+
+func TestHotspotsByAuthorPlain(t *testing.T) {
+	r := authorRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, ByAuthor: true, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], "Bob | Builder <bob@example.com>") || !strings.Contains(lines[0], "2") || !strings.Contains(lines[0], "1 commit, 1 file") {
+		t.Fatalf("output:\n%s", out)
+	}
+	if !strings.Contains(lines[1], "=Cy <cy@example.com>") {
+		t.Errorf("second line: %q", lines[1])
+	}
+}
+
+func TestHotspotsByAuthorJSONMarkdownCSV(t *testing.T) {
+	r := authorRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, ByAuthor: true, Limit: 1, JSON: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc hotspotsJSON
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if len(doc.Authors) != 1 || doc.Authors[0].Email != "bob@example.com" || doc.Authors[0].Lines != 2 || len(doc.Hotspots) != 0 {
+		t.Fatalf("doc = %+v", doc)
+	}
+
+	out, _, err = runIn(t, r.Dir(), options{Hotspots: true, ByAuthor: true, Limit: 10, Markdown: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out, "| Lines rewritten | Commits | Files | Author |") || !strings.Contains(out, `Bob \| Builder`) {
+		t.Errorf("markdown:\n%s", out)
+	}
+
+	out, _, err = runIn(t, r.Dir(), options{Hotspots: true, ByAuthor: true, Limit: 10, CSV: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := csv.NewReader(strings.NewReader(out)).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 || rows[0][0] != "lines" || rows[1][3] != "Bob | Builder" || rows[2][3] != "'=Cy" {
+		t.Errorf("rows = %q", rows)
+	}
+}
+
+func TestHotspotsByAuthorEmptyAndConflicts(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("a.txt", "one\n").Commit("only")
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, ByAuthor: true, Limit: 10})
+	if err != nil || !strings.Contains(out, "No commit has rewritten") {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+	for _, o := range []options{
+		{Hotspots: true, ByAuthor: true, ByFile: true},
+		{Hotspots: true, ByAuthor: true, ByExt: true},
+		{Hotspots: true, ByAuthor: true, ByDir: 1},
+		{Hotspots: true, ByAuthor: true, ByCommit: true},
+		{Hotspots: true, ByAuthor: true, Sort: "recent"},
+		{ByAuthor: true, Targets: []string{"a.txt:1"}},
+	} {
+		o.Limit = 10
+		if err := o.validate(); err == nil {
+			t.Errorf("%+v: expected a usage error", o)
+		}
+	}
+}

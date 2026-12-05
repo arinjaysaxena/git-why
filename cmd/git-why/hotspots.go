@@ -29,6 +29,8 @@ type hotspotsJSON struct {
 	Exts []hotspots.ExtStat `json:"exts,omitempty"`
 	// Commits is present only with --by-commit.
 	Commits []hotspots.CommitStat `json:"commits,omitempty"`
+	// Authors is present only with --by-author.
+	Authors []hotspots.AuthorStat `json:"authors,omitempty"`
 	Skipped []string              `json:"skipped"`
 }
 
@@ -77,7 +79,7 @@ func findHotspots(ctx context.Context, top, cwd string, o *options, notice func(
 	}
 	git := gitx.New(top)
 	threads := mirrorThreads(ctx, git, o.hooks)
-	hopts := hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, MinChanges: o.MinChanges, Exclude: o.Exclude, Threads: threads, Recent: o.Sort == "recent", DirDepth: o.ByDir, ByExt: o.ByExt, ByCommit: o.ByCommit}
+	hopts := hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, MinChanges: o.MinChanges, Exclude: o.Exclude, Threads: threads, Recent: o.Sort == "recent", DirDepth: o.ByDir, ByExt: o.ByExt, ByCommit: o.ByCommit, ByAuthor: o.ByAuthor}
 	if !o.NoIgnoreRevs {
 		set, err := ignorerevs.Load(ctx, git, top, o.IgnoreRevsFile)
 		if err != nil {
@@ -101,7 +103,7 @@ func findHotspots(ctx context.Context, top, cwd string, o *options, notice func(
 // printHotspots writes the report in the format the options ask for.
 func printHotspots(out io.Writer, o *options, res hotspots.Result) error {
 	var err error
-	if o.ByFile || o.ByDir > 0 || o.ByExt || o.ByCommit {
+	if o.ByFile || o.ByDir > 0 || o.ByExt || o.ByCommit || o.ByAuthor {
 		res.Hotspots = nil
 	}
 	if o.MinLines > 0 {
@@ -142,6 +144,12 @@ func printHotspots(out io.Writer, o *options, res hotspots.Result) error {
 				doc.Commits = []hotspots.CommitStat{}
 			}
 		}
+		if o.ByAuthor {
+			doc.Authors = res.Authors
+			if doc.Authors == nil {
+				doc.Authors = []hotspots.AuthorStat{}
+			}
+		}
 		if doc.Hotspots == nil {
 			doc.Hotspots = []hotspots.Hotspot{}
 		}
@@ -156,6 +164,9 @@ func printHotspots(out io.Writer, o *options, res hotspots.Result) error {
 		return csvHotspots(out, o, res)
 	}
 	if o.Markdown {
+		if o.ByAuthor {
+			return markdownAuthorStats(out, res.Authors)
+		}
 		if o.ByCommit {
 			return markdownCommitStats(out, res.Commits)
 		}
@@ -169,6 +180,9 @@ func printHotspots(out io.Writer, o *options, res hotspots.Result) error {
 			return markdownFileStats(out, res.Files)
 		}
 		return markdownHotspots(out, res.Hotspots)
+	}
+	if o.ByAuthor {
+		return printAuthorStats(out, res.Authors)
 	}
 	if o.ByCommit {
 		return printCommitStats(out, res.Commits)
@@ -218,6 +232,11 @@ func csvHotspots(out io.Writer, o *options, res hotspots.Result) error {
 	var rows [][]string
 	num := strconv.Itoa
 	switch {
+	case o.ByAuthor:
+		rows = append(rows, []string{"lines", "commits", "files", "name", "email"})
+		for _, a := range res.Authors {
+			rows = append(rows, []string{num(a.Lines), num(a.Commits), num(a.Files), csvSafe(a.Name), csvSafe(a.Email)})
+		}
 	case o.ByCommit:
 		rows = append(rows, []string{"lines", "files", "date", "sha", "subject"})
 		for _, c := range res.Commits {
@@ -422,6 +441,43 @@ func markdownCommitStats(out io.Writer, commits []hotspots.CommitStat) error {
 			day = "–"
 		}
 		fmt.Fprintf(&b, "| %d | %d | %s | %s | %s |\n", c.Lines, c.Files, day, mdCode(shortSHA(c.SHA)), strings.NewReplacer("|", `\|`, "\n", " ").Replace(clip(c.Subject, 72)))
+	}
+	_, err := io.WriteString(out, b.String())
+	return err
+}
+
+// authorLabel shows an author as `Name <email>`, or just the name when git has no email for them.
+func authorLabel(a hotspots.AuthorStat) string {
+	if a.Email == "" {
+		return a.Name
+	}
+	return a.Name + " <" + a.Email + ">"
+}
+
+// printAuthorStats lists the authors who rewrote the most existing lines, one per line.
+func printAuthorStats(out io.Writer, authors []hotspots.AuthorStat) error {
+	if len(authors) == 0 {
+		_, err := fmt.Fprintln(out, "No commit has rewritten existing lines.")
+		return err
+	}
+	for _, a := range authors {
+		if _, err := fmt.Fprintf(out, "%6d  %s  (%s, %s)\n", a.Lines, authorLabel(a), count(a.Commits, "commit", "commits"), count(a.Files, "file", "files")); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// markdownAuthorStats prints the author ranking as a markdown table.
+func markdownAuthorStats(out io.Writer, authors []hotspots.AuthorStat) error {
+	if len(authors) == 0 {
+		_, err := fmt.Fprintln(out, "No commit has rewritten existing lines.")
+		return err
+	}
+	var b strings.Builder
+	b.WriteString("| Lines rewritten | Commits | Files | Author |\n| ---: | ---: | ---: | --- |\n")
+	for _, a := range authors {
+		fmt.Fprintf(&b, "| %d | %d | %d | %s |\n", a.Lines, a.Commits, a.Files, mdCode(authorLabel(a)))
 	}
 	_, err := io.WriteString(out, b.String())
 	return err

@@ -42,6 +42,8 @@ type Options struct {
 	ByExt bool
 	// ByCommit also ranks the commits that rewrote the most lines (Result.Commits).
 	ByCommit bool
+	// ByAuthor also ranks the authors of the rewriting commits (Result.Authors).
+	ByAuthor bool
 }
 
 // Hotspot is a run of adjacent lines that share a revision count.
@@ -250,6 +252,103 @@ func describeCommits(ctx context.Context, git *gitx.Client, cs []CommitStat) err
 	return nil
 }
 
+// AuthorStat summarises how much existing code one author rewrote.
+type AuthorStat struct {
+	// Name and Email identify the author as git shows them (after .mailmap); authors are told apart by
+	// lower-cased email, falling back to the lower-cased name when there is none.
+	Name  string `json:"name"`
+	Email string `json:"email,omitempty"`
+	// Lines is how many lines the author wrote in place of existing lines, across Commits commits and Files files.
+	Lines   int `json:"lines"`
+	Commits int `json:"commits"`
+	Files   int `json:"files"`
+}
+
+// authorKey is the identity under which an author's commits are totalled.
+func authorKey(name, email string) string {
+	if email != "" {
+		return strings.ToLower(email)
+	}
+	return strings.ToLower(name)
+}
+
+// commitAuthors maps every first-parent commit of HEAD to its author (honouring .mailmap), in one git call.
+func commitAuthors(ctx context.Context, git *gitx.Client) (map[string][2]string, error) {
+	out, err := git.Run(ctx, "log", "--first-parent", "--format=%H%x00%aN%x00%aE", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	authors := map[string][2]string{}
+	for _, line := range strings.Split(out, "\n") {
+		parts := strings.SplitN(line, "\x00", 3)
+		if len(parts) == 3 {
+			authors[parts[0]] = [2]string{parts[1], parts[2]}
+		}
+	}
+	return authors, nil
+}
+
+// rankAuthors totals the per-commit tallies by author and orders them by lines rewritten, then commits, files and
+// name. Commits whose author is unknown are left out. When one identity appears under several names, the name of
+// the commit that rewrote the most lines is shown.
+func rankAuthors(lines map[string]int, files map[string]map[string]struct{}, authors map[string][2]string) []AuthorStat {
+	type acc struct {
+		stat    AuthorStat
+		files   map[string]struct{}
+		bestFor int
+	}
+	byKey := map[string]*acc{}
+	shas := make([]string, 0, len(lines))
+	for sha := range lines {
+		shas = append(shas, sha)
+	}
+	sort.Strings(shas) // a deterministic display name when an identity has several
+	for _, sha := range shas {
+		who, ok := authors[sha]
+		if !ok {
+			continue
+		}
+		k := authorKey(who[0], who[1])
+		a := byKey[k]
+		if a == nil {
+			a = &acc{files: map[string]struct{}{}}
+			a.stat.Name, a.stat.Email = who[0], who[1]
+			byKey[k] = a
+		}
+		if lines[sha] > a.bestFor {
+			a.bestFor = lines[sha]
+			a.stat.Name, a.stat.Email = who[0], who[1]
+		}
+		a.stat.Lines += lines[sha]
+		a.stat.Commits++
+		for f := range files[sha] {
+			a.files[f] = struct{}{}
+		}
+	}
+	out := make([]AuthorStat, 0, len(byKey))
+	for _, a := range byKey {
+		a.stat.Files = len(a.files)
+		out = append(out, a.stat)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Lines != b.Lines {
+			return a.Lines > b.Lines
+		}
+		if a.Commits != b.Commits {
+			return a.Commits > b.Commits
+		}
+		if a.Files != b.Files {
+			return a.Files > b.Files
+		}
+		if a.Name != b.Name {
+			return a.Name < b.Name
+		}
+		return a.Email < b.Email
+	})
+	return out
+}
+
 // Thread is a review thread anchored on lines Start to End (1-based, inclusive) of File.
 type Thread struct {
 	File       string
@@ -284,6 +383,8 @@ type Result struct {
 	Exts []ExtStat
 	// Commits ranks commits by the lines they rewrote when Options.ByCommit is set, limited like Hotspots.
 	Commits []CommitStat
+	// Authors ranks authors by the lines they rewrote when Options.ByAuthor is set, limited like Hotspots.
+	Authors []AuthorStat
 	// Skipped lists files whose replayed line count disagreed with HEAD
 	// (unusual encodings or line endings) and so could not be trusted.
 	Skipped []string
@@ -319,7 +420,7 @@ func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
 	ropts := ReplayOptions{Since: o.Since, Ignore: o.Ignore}
 	commitLines := map[string]int{}
 	commitFiles := map[string]map[string]struct{}{}
-	if o.ByCommit {
+	if o.ByCommit || o.ByAuthor {
 		ropts.Rewrites = func(sha, file string, n int) {
 			commitLines[sha] += n
 			if commitFiles[sha] == nil {
@@ -383,6 +484,16 @@ func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
 		res.Exts = GroupByExt(res.Files)
 		if len(res.Exts) > o.Limit {
 			res.Exts = res.Exts[:o.Limit]
+		}
+	}
+	if o.ByAuthor {
+		authors, err := commitAuthors(ctx, git)
+		if err != nil {
+			return Result{}, err
+		}
+		res.Authors = rankAuthors(commitLines, commitFiles, authors)
+		if len(res.Authors) > o.Limit {
+			res.Authors = res.Authors[:o.Limit]
 		}
 	}
 	if o.ByCommit {
