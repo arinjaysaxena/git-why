@@ -98,6 +98,8 @@ func TestHotspotsFlagValidation(t *testing.T) {
 		{"--by-ext", "x.go:1"},
 		{"--by-dir", "1", "x.go:1"},
 		{"--hotspots", "--fail-above", "-2"},
+		{"--hotspots", "--fail-file-above", "-1"},
+		{"--fail-file-above", "3", "x.go:1"},
 		{"--fail-above", "3", "x.go:1"},
 		{"--sort", "recent", "x.go:1"},
 	} {
@@ -595,5 +597,40 @@ func TestHotspotsByExtFormats(t *testing.T) {
 	}
 	if !strings.HasPrefix(csvOut, "rewrites,ext,files,lines,peak\n3,.go,2,2,3\n") {
 		t.Errorf("csv:\n%s", csvOut)
+	}
+}
+
+func TestHotspotsFailFileAboveGatesOnTotalRewritesPerFile(t *testing.T) {
+	r := extRepo(t) // a.go: 2 rewrites in total, b.GO: 1, doc.md: 1
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, FailFileAbove: 1})
+	if err == nil || !strings.Contains(err.Error(), "--fail-file-above 1: a.go has 2 rewrites in total") {
+		t.Fatalf("err = %v", err)
+	}
+	var ue *usageError
+	if errors.As(err, &ue) {
+		t.Errorf("a failed gate is not a usage error")
+	}
+	if !strings.Contains(out, "a.go") {
+		t.Errorf("the report must still be printed:\n%s", out)
+	}
+	if _, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, FailFileAbove: 2}); err != nil {
+		t.Errorf("2 rewrites do not exceed a limit of 2: %v", err)
+	}
+}
+
+func TestHotspotsFailFileAboveSeesFilesOutsideTheLimitedList(t *testing.T) {
+	r := extRepo(t)
+	// --limit 1 --by-ext lists a single extension, yet the gate considers every file.
+	_, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 1, ByExt: true, FailFileAbove: 1})
+	if err == nil || !strings.Contains(err.Error(), "a.go") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestHotspotsBothGatesReportTogether(t *testing.T) {
+	r := hotspotRepo(t)
+	_, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, FailAbove: 1, FailFileAbove: 1})
+	if err == nil || !strings.Contains(err.Error(), "--fail-above 1") || !strings.Contains(err.Error(), "--fail-file-above 1") {
+		t.Fatalf("err = %v", err)
 	}
 }

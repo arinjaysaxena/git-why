@@ -206,6 +206,9 @@ type Result struct {
 	// Worst is the run with the most revisions of all runs found, before Limit and ordering by recency are
 	// applied; nil when there is none.
 	Worst *Hotspot
+	// WorstFile is the file with the most total rewrites of all churned files, before Limit is applied; nil when
+	// there is none.
+	WorstFile *FileStat
 	// Dirs ranks directories by total rewrites when Options.DirDepth is set, limited like Hotspots.
 	Dirs []DirStat
 	// Exts ranks file extensions by total rewrites when Options.ByExt is set, limited like Hotspots.
@@ -283,6 +286,10 @@ func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
 		}
 		return a.File < b.File
 	})
+	if len(res.Files) > 0 {
+		worst := res.Files[0] // Files is already ranked, so the first entry has the most rewrites
+		res.WorstFile = &worst
+	}
 	if o.DirDepth > 0 {
 		res.Dirs = GroupByDir(res.Files, o.DirDepth)
 		if len(res.Dirs) > o.Limit {

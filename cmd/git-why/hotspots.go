@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -37,7 +38,7 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 	if err != nil {
 		return err
 	}
-	gate := hotspotGate(res.Worst, o.FailAbove)
+	gate := errors.Join(hotspotGate(res.Worst, o.FailAbove), fileGate(res.WorstFile, o.FailFileAbove))
 	if err := printHotspots(out, o, res); err != nil {
 		return err
 	}
@@ -51,6 +52,15 @@ func hotspotGate(worst *hotspots.Hotspot, limit int) error {
 		return nil
 	}
 	return fmt.Errorf("--fail-above %d: %s was rewritten %s", limit, worst.Describe(), count(worst.Changes, "time", "times"))
+}
+
+// fileGate returns an error naming the file whose total rewrites exceed limit. A limit of zero disables the
+// check. It looks at every churned file, not only at the ones listed.
+func fileGate(worst *hotspots.FileStat, limit int) error {
+	if limit <= 0 || worst == nil || worst.Rewrites <= limit {
+		return nil
+	}
+	return fmt.Errorf("--fail-file-above %d: %s has %s in total", limit, worst.File, count(worst.Rewrites, "rewrite", "rewrites"))
 }
 
 // findHotspots replays the history and ranks the result.

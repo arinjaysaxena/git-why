@@ -82,3 +82,4 @@ Rules for v1:
 - [x] `--hotspots --fail-above N`: print the report, then exit 1 when any line was rewritten more than N times (CI gate)
 - [x] `--hotspots --csv`: the line, file (`--by-file`) and directory (`--by-dir`) rankings as CSV for spreadsheets and scripts, with formula-neutralised cells
 - [x] `--hotspots --by-ext`: rank file extensions by total rewrites, in text, `--markdown`, `--csv` and `--json` (`exts`)
+- [x] `--hotspots --fail-file-above N`: CI gate on a file's total rewrites, alongside the per-line `--fail-above`
