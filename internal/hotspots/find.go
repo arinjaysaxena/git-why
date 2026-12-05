@@ -42,6 +42,9 @@ type Options struct {
 	ByExt bool
 	// ByCommit also ranks the commits that rewrote the most lines (Result.Commits).
 	ByCommit bool
+	// TallyCommits finds the commit that rewrote the most lines (Result.WorstCommit) without ranking them all;
+	// ByCommit and ByAuthor imply it.
+	TallyCommits bool
 	// ByAuthor also ranks the authors of the rewriting commits (Result.Authors).
 	ByAuthor bool
 }
@@ -383,6 +386,9 @@ type Result struct {
 	Exts []ExtStat
 	// Commits ranks commits by the lines they rewrote when Options.ByCommit is set, limited like Hotspots.
 	Commits []CommitStat
+	// WorstCommit is the commit that rewrote the most existing lines, before Limit is applied; nil when none did or
+	// when no commit tally was requested.
+	WorstCommit *CommitStat
 	// Authors ranks authors by the lines they rewrote when Options.ByAuthor is set, limited like Hotspots.
 	Authors []AuthorStat
 	// Skipped lists files whose replayed line count disagreed with HEAD
@@ -420,7 +426,7 @@ func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
 	ropts := ReplayOptions{Since: o.Since, Ignore: o.Ignore}
 	commitLines := map[string]int{}
 	commitFiles := map[string]map[string]struct{}{}
-	if o.ByCommit || o.ByAuthor {
+	if o.ByCommit || o.ByAuthor || o.TallyCommits {
 		ropts.Rewrites = func(sha, file string, n int) {
 			commitLines[sha] += n
 			if commitFiles[sha] == nil {
@@ -484,6 +490,15 @@ func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
 		res.Exts = GroupByExt(res.Files)
 		if len(res.Exts) > o.Limit {
 			res.Exts = res.Exts[:o.Limit]
+		}
+	}
+	if o.TallyCommits || o.ByCommit {
+		if all := rankCommits(commitLines, commitFiles); len(all) > 0 {
+			worst := all[:1]
+			if err := describeCommits(ctx, git, worst); err != nil {
+				return Result{}, err
+			}
+			res.WorstCommit = &worst[0]
 		}
 	}
 	if o.ByAuthor {

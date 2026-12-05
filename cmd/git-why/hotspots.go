@@ -42,7 +42,7 @@ func runHotspots(ctx context.Context, top, cwd string, out io.Writer, o *options
 	if err != nil {
 		return err
 	}
-	gate := errors.Join(hotspotGate(res.Worst, o.FailAbove), fileGate(res.WorstFile, o.FailFileAbove))
+	gate := errors.Join(hotspotGate(res.Worst, o.FailAbove), fileGate(res.WorstFile, o.FailFileAbove), commitGate(res.WorstCommit, o.FailCommitAbove))
 	if err := printHotspots(out, o, res); err != nil {
 		return err
 	}
@@ -67,6 +67,15 @@ func fileGate(worst *hotspots.FileStat, limit int) error {
 	return fmt.Errorf("--fail-file-above %d: %s has %s in total", limit, worst.File, count(worst.Rewrites, "rewrite", "rewrites"))
 }
 
+// commitGate returns an error naming the commit that rewrote more than limit existing lines. A limit of zero
+// disables the check. It looks at every commit, not only at the ones listed.
+func commitGate(worst *hotspots.CommitStat, limit int) error {
+	if limit <= 0 || worst == nil || worst.Lines <= limit {
+		return nil
+	}
+	return fmt.Errorf("--fail-commit-above %d: commit %s %q rewrote %s", limit, shortSHA(worst.SHA), clip(worst.Subject, 60), count(worst.Lines, "existing line", "existing lines"))
+}
+
 // findHotspots replays the history and ranks the result.
 func findHotspots(ctx context.Context, top, cwd string, o *options, notice func(string, ...any)) (hotspots.Result, error) {
 	var paths []string
@@ -79,7 +88,7 @@ func findHotspots(ctx context.Context, top, cwd string, o *options, notice func(
 	}
 	git := gitx.New(top)
 	threads := mirrorThreads(ctx, git, o.hooks)
-	hopts := hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, MinChanges: o.MinChanges, Exclude: o.Exclude, Threads: threads, Recent: o.Sort == "recent", DirDepth: o.ByDir, ByExt: o.ByExt, ByCommit: o.ByCommit, ByAuthor: o.ByAuthor}
+	hopts := hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, MinChanges: o.MinChanges, Exclude: o.Exclude, Threads: threads, Recent: o.Sort == "recent", DirDepth: o.ByDir, ByExt: o.ByExt, ByCommit: o.ByCommit, ByAuthor: o.ByAuthor, TallyCommits: o.FailCommitAbove > 0}
 	if !o.NoIgnoreRevs {
 		set, err := ignorerevs.Load(ctx, git, top, o.IgnoreRevsFile)
 		if err != nil {

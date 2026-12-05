@@ -108,3 +108,30 @@ func TestRankCommitsTieBreak(t *testing.T) {
 		t.Fatalf("order = %s, want cab", order)
 	}
 }
+
+func TestFindWorstCommitIsIndependentOfLimitAndRanking(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("a.txt", "1\n2\n3\n").Commit("add")
+	big := r.Write("a.txt", "x\ny\nz\n").Commit("rewrite all")
+	r.Write("a.txt", "x\ny\nq\n").Commit("rewrite one")
+	git := gitx.New(r.Dir())
+
+	res, err := Find(context.Background(), git, Options{TallyCommits: true, Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.WorstCommit == nil || res.WorstCommit.SHA != big || res.WorstCommit.Lines != 3 || res.WorstCommit.Subject != "rewrite all" {
+		t.Fatalf("worst = %+v", res.WorstCommit)
+	}
+	if res.Commits != nil {
+		t.Errorf("commits must not be ranked without ByCommit: %+v", res.Commits)
+	}
+	res, err = Find(context.Background(), git, Options{Limit: 1})
+	if err != nil || res.WorstCommit != nil {
+		t.Fatalf("default: %+v %v", res.WorstCommit, err)
+	}
+	res, err = Find(context.Background(), git, Options{ByCommit: true, Limit: 1})
+	if err != nil || res.WorstCommit == nil || res.WorstCommit.SHA != big {
+		t.Fatalf("by commit: %+v %v", res.WorstCommit, err)
+	}
+}

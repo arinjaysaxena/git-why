@@ -100,6 +100,8 @@ func TestHotspotsFlagValidation(t *testing.T) {
 		{"--hotspots", "--fail-above", "-2"},
 		{"--hotspots", "--fail-file-above", "-1"},
 		{"--fail-file-above", "3", "x.go:1"},
+		{"--hotspots", "--fail-commit-above", "-1"},
+		{"--fail-commit-above", "3", "x.go:1"},
 		{"--fail-above", "3", "x.go:1"},
 		{"--sort", "recent", "x.go:1"},
 	} {
@@ -849,5 +851,44 @@ func TestHotspotsByAuthorEmptyAndConflicts(t *testing.T) {
 		if err := o.validate(); err == nil {
 			t.Errorf("%+v: expected a usage error", o)
 		}
+	}
+}
+
+func TestHotspotsFailCommitAboveGatesOnTheBiggestRewrite(t *testing.T) {
+	r := commitRepo(t) // the biggest commit rewrote 3 lines in 2 files
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, FailCommitAbove: 2})
+	if err == nil || !strings.Contains(err.Error(), "--fail-commit-above 2: commit ") || !strings.Contains(err.Error(), `"reformat | everything" rewrote 3 existing lines`) {
+		t.Fatalf("err = %v", err)
+	}
+	var ue *usageError
+	if errors.As(err, &ue) {
+		t.Errorf("a failed gate is not a usage error")
+	}
+	if out == "" {
+		t.Errorf("the report must still be printed")
+	}
+	if _, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, FailCommitAbove: 3}); err != nil {
+		t.Errorf("3 lines do not exceed a limit of 3: %v", err)
+	}
+}
+
+func TestHotspotsFailCommitAboveSeesCommitsOutsideTheLimitedList(t *testing.T) {
+	r := commitRepo(t)
+	// --by-file --limit 1 lists one file, and --by-commit --limit 1 would list one commit; the gate checks all of them.
+	_, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 1, ByFile: true, FailCommitAbove: 1})
+	if err == nil || !strings.Contains(err.Error(), "rewrote 3 existing lines") {
+		t.Fatalf("err = %v", err)
+	}
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, ByCommit: true, FailCommitAbove: 2})
+	if err == nil || !strings.Contains(out, "reformat | everything") {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+}
+
+func TestHotspotsFailCommitAboveWithoutRewritesPasses(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("a.txt", "one\n").Commit("only")
+	if _, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, FailCommitAbove: 1}); err != nil {
+		t.Fatal(err)
 	}
 }

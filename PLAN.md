@@ -86,3 +86,4 @@ Rules for v1:
 - [x] `--hotspots --by-commit`: rank the commits that rewrote the most existing lines, in text, `--markdown`, `--csv` and `--json` (`commits`)
 - [x] `--hotspots --by-commit --ignore-revs`: print the biggest rewriting commits in ignore-revs file format (`--min-lines N`), ready to append to `.git-blame-ignore-revs`
 - [x] `--hotspots --by-author`: rank authors (by email, after `.mailmap`) by the existing lines their commits rewrote, in text, `--markdown`, `--csv` and `--json` (`authors`)
+- [x] `--hotspots --fail-commit-above N`: CI gate that exits 1 when one commit rewrote more than N existing lines, naming the commit
