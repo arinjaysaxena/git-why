@@ -440,3 +440,41 @@ func TestGroupByDir(t *testing.T) {
 		t.Error("no files, no directories")
 	}
 }
+
+func TestExtOf(t *testing.T) {
+	for file, want := range map[string]string{
+		"main.go":            ".go",
+		"a/b/App.TSX":        ".tsx",
+		"archive.tar.gz":     ".gz",
+		"Makefile":           NoExt,
+		".gitignore":         NoExt,
+		"dir.d/Makefile":     NoExt,
+		"trailing.":          NoExt,
+		"src/.config/x.yaml": ".yaml",
+	} {
+		if got := extOf(file); got != want {
+			t.Errorf("extOf(%q) = %q, want %q", file, got, want)
+		}
+	}
+}
+
+func TestGroupByExt(t *testing.T) {
+	files := []FileStat{
+		{File: "a/b.go", Lines: 2, Rewrites: 5, Peak: 4},
+		{File: "c.GO", Lines: 1, Rewrites: 3, Peak: 3},
+		{File: "web/app.ts", Lines: 1, Rewrites: 8, Peak: 2},
+		{File: "Makefile", Lines: 1, Rewrites: 1, Peak: 2},
+	}
+	got := GroupByExt(files)
+	want := []ExtStat{
+		{Ext: ".go", Files: 2, Lines: 3, Rewrites: 8, Peak: 4},
+		{Ext: ".ts", Files: 1, Lines: 1, Rewrites: 8, Peak: 2},
+		{Ext: NoExt, Files: 1, Lines: 1, Rewrites: 1, Peak: 2},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+	if len(GroupByExt(nil)) != 0 {
+		t.Error("no files, no extensions")
+	}
+}

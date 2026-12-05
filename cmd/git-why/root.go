@@ -68,6 +68,8 @@ type options struct {
 	ByFile bool
 	// ByDir, above zero, makes --hotspots rank directories (cut to this many path segments) by total rewrites.
 	ByDir int
+	// ByExt makes --hotspots rank file extensions by total rewrites.
+	ByExt bool
 	// FailAbove, above zero, makes --hotspots exit with status 1 when a line was rewritten more often than this.
 	FailAbove int
 	// Exclude lists pathspec patterns --hotspots leaves out.
@@ -142,8 +144,8 @@ func (o *options) validate() error {
 	if o.Sort != "" && o.Sort != "changes" && o.Sort != "recent" {
 		return usagef("--sort must be changes or recent, got %q", o.Sort)
 	}
-	if !o.Hotspots && (o.Sort == "recent" || o.ByFile || o.ByDir != 0 || o.FailAbove != 0 || o.MinChanges > 2 || len(o.Exclude) > 0) {
-		return usagef("--by-file, --by-dir, --fail-above, --min-changes, --sort and --exclude only apply to --hotspots")
+	if !o.Hotspots && (o.Sort == "recent" || o.ByFile || o.ByDir != 0 || o.ByExt || o.FailAbove != 0 || o.MinChanges > 2 || len(o.Exclude) > 0) {
+		return usagef("--by-file, --by-dir, --by-ext, --fail-above, --min-changes, --sort and --exclude only apply to --hotspots")
 	}
 	if o.Hotspots {
 		switch {
@@ -153,6 +155,10 @@ func (o *options) validate() error {
 			return usagef("--fail-above must be at least 1, got %d", o.FailAbove)
 		case o.ByDir < 0:
 			return usagef("--by-dir must be at least 1, got %d", o.ByDir)
+		case o.ByExt && (o.ByFile || o.ByDir > 0):
+			return usagef("--by-ext, --by-file and --by-dir are different rankings; pick one")
+		case o.ByExt && o.Sort == "recent":
+			return usagef("--sort recent orders lines; --by-ext ranks extensions by total rewrites")
 		case o.ByDir > 0 && o.ByFile:
 			return usagef("--by-dir and --by-file are different rankings; pick one")
 		case o.ByDir > 0 && o.Sort == "recent":
@@ -302,6 +308,7 @@ func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	f.StringVar(&o.Sort, "sort", "changes", "with --hotspots, order lines by rewrite count (changes) or by when they were last rewritten (recent)")
 	f.BoolVar(&o.ByFile, "by-file", false, "with --hotspots, rank files by total rewrites instead of listing runs of lines")
 	f.IntVar(&o.ByDir, "by-dir", 0, "with --hotspots, rank directories (cut to N path segments) by total rewrites, e.g. --by-dir 2")
+	f.BoolVar(&o.ByExt, "by-ext", false, "with --hotspots, rank file extensions (.go, .ts, ...) by total rewrites")
 	f.IntVar(&o.FailAbove, "fail-above", 0, "with --hotspots, exit with status 1 (after printing) when any line was rewritten more than N times, e.g. in CI")
 	f.BoolVar(&o.TUI, "tui", false, "browse the evidence graph interactively (commits, pull requests, issues, review comments)")
 	f.BoolVar(&o.Explain, "explain", false, "show relevance scores (debugging)")

@@ -92,6 +92,10 @@ func TestHotspotsFlagValidation(t *testing.T) {
 		{"--hotspots", "--by-dir", "-1"},
 		{"--hotspots", "--by-dir", "1", "--by-file"},
 		{"--hotspots", "--by-dir", "1", "--sort", "recent"},
+		{"--hotspots", "--by-ext", "--by-file"},
+		{"--hotspots", "--by-ext", "--by-dir", "1"},
+		{"--hotspots", "--by-ext", "--sort", "recent"},
+		{"--by-ext", "x.go:1"},
 		{"--by-dir", "1", "x.go:1"},
 		{"--hotspots", "--fail-above", "-2"},
 		{"--fail-above", "3", "x.go:1"},
@@ -531,5 +535,65 @@ func TestHotspotsCSVFlagCombinations(t *testing.T) {
 	cmd.SetArgs([]string{"--hotspots", "--csv", "--by-file"})
 	if err := cmd.Execute(); err != nil {
 		t.Errorf("--hotspots --csv --by-file: %v", err)
+	}
+}
+
+func extRepo(t *testing.T) *testrepo.Repo {
+	t.Helper()
+	r := testrepo.New(t)
+	r.Write("a.go", "x\nfunc a() { 1 }\n").Write("b.GO", "x\nfunc b() { 1 }\n").Write("doc.md", "x\nnotes 1\n").Commit("one")
+	r.Write("a.go", "x\nfunc a() { 2 }\n").Write("b.GO", "x\nfunc b() { 2 }\n").Write("doc.md", "x\nnotes 2\n").Commit("two")
+	r.Write("a.go", "x\nfunc a() { 3 }\n").Commit("three")
+	return r
+}
+
+func TestHotspotsByExtGroupsFilesCaseInsensitively(t *testing.T) {
+	r := extRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, ByExt: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("output:\n%s", out)
+	}
+	// .go: a.go 2 rewrites + b.GO 1; .md: 1.
+	if !strings.HasPrefix(strings.TrimSpace(lines[0]), "3") || !strings.Contains(lines[0], ".go") || !strings.Contains(lines[0], "2 files, 2 lines, peak 3×") {
+		t.Errorf("first line: %q", lines[0])
+	}
+	if !strings.Contains(lines[1], ".md") || !strings.Contains(lines[1], "1 file, 1 line, peak 2×") {
+		t.Errorf("second line: %q", lines[1])
+	}
+}
+
+func TestHotspotsByExtFormats(t *testing.T) {
+	r := extRepo(t)
+	js, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 1, ByExt: true, JSON: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc hotspotsJSON
+	if err := json.Unmarshal([]byte(js), &doc); err != nil {
+		t.Fatalf("%v\n%s", err, js)
+	}
+	if len(doc.Exts) != 1 || doc.Exts[0].Ext != ".go" || doc.Exts[0].Rewrites != 3 || len(doc.Hotspots) != 0 || len(doc.Files) != 0 || len(doc.Dirs) != 0 {
+		t.Fatalf("doc = %+v", doc)
+	}
+	if !strings.Contains(js, `"hotspots": []`) {
+		t.Errorf("hotspots must stay an empty array:\n%s", js)
+	}
+	md, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, ByExt: true, Markdown: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(md, "| Rewrites | Extension | Files | Lines | Peak |\n") || !strings.Contains(md, "| 3 | `.go` | 2 | 2 | 3× |") {
+		t.Errorf("markdown:\n%s", md)
+	}
+	csvOut, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, ByExt: true, CSV: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(csvOut, "rewrites,ext,files,lines,peak\n3,.go,2,2,3\n") {
+		t.Errorf("csv:\n%s", csvOut)
 	}
 }

@@ -37,6 +37,8 @@ type Options struct {
 	// DirDepth, when above zero, also totals the file ranking per directory, cut to this many path
 	// segments (Result.Dirs). Files at the top level are grouped under ".".
 	DirDepth int
+	// ByExt also totals the file ranking per file extension (Result.Exts).
+	ByExt bool
 }
 
 // Hotspot is a run of adjacent lines that share a revision count.
@@ -121,6 +123,64 @@ func GroupByDir(files []FileStat, depth int) []DirStat {
 	return out
 }
 
+// ExtStat summarises the churn of every file with one extension.
+type ExtStat struct {
+	// Ext is the lower-case extension including the dot (".go"); "(none)" holds files without one, such as
+	// Makefile or .gitignore.
+	Ext   string `json:"ext"`
+	Files int    `json:"files"`
+	// Lines, Rewrites and Peak total or maximise the FileStat values of those files.
+	Lines    int `json:"lines"`
+	Rewrites int `json:"rewrites"`
+	Peak     int `json:"peak"`
+}
+
+// NoExt is the ExtStat.Ext of files that have no extension.
+const NoExt = "(none)"
+
+// extOf returns the lower-case extension of a slash-separated path. A leading dot of the base name is part of
+// the name (".gitignore" has no extension) and so is a trailing one ("a." has none).
+func extOf(file string) string {
+	base := file[strings.LastIndex(file, "/")+1:]
+	i := strings.LastIndex(base, ".")
+	if i <= 0 || i == len(base)-1 {
+		return NoExt
+	}
+	return strings.ToLower(base[i:])
+}
+
+// GroupByExt totals files per extension, ranked like the file ranking: by rewrites, then peak, then name.
+func GroupByExt(files []FileStat) []ExtStat {
+	byExt := map[string]*ExtStat{}
+	for _, f := range files {
+		ext := extOf(f.File)
+		e := byExt[ext]
+		if e == nil {
+			e = &ExtStat{Ext: ext}
+			byExt[ext] = e
+		}
+		e.Files++
+		e.Lines += f.Lines
+		e.Rewrites += f.Rewrites
+		e.Peak = max(e.Peak, f.Peak)
+	}
+	out := make([]ExtStat, 0, len(byExt))
+	for _, e := range byExt {
+		out = append(out, *e)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Rewrites != b.Rewrites {
+			return a.Rewrites > b.Rewrites
+		}
+		if a.Peak != b.Peak {
+			return a.Peak > b.Peak
+		}
+		return a.Ext < b.Ext
+	})
+	return out
+}
+
 // Thread is a review thread anchored on lines Start to End (1-based, inclusive) of File.
 type Thread struct {
 	File       string
@@ -148,6 +208,8 @@ type Result struct {
 	Worst *Hotspot
 	// Dirs ranks directories by total rewrites when Options.DirDepth is set, limited like Hotspots.
 	Dirs []DirStat
+	// Exts ranks file extensions by total rewrites when Options.ByExt is set, limited like Hotspots.
+	Exts []ExtStat
 	// Skipped lists files whose replayed line count disagreed with HEAD
 	// (unusual encodings or line endings) and so could not be trusted.
 	Skipped []string
@@ -225,6 +287,12 @@ func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
 		res.Dirs = GroupByDir(res.Files, o.DirDepth)
 		if len(res.Dirs) > o.Limit {
 			res.Dirs = res.Dirs[:o.Limit]
+		}
+	}
+	if o.ByExt {
+		res.Exts = GroupByExt(res.Files)
+		if len(res.Exts) > o.Limit {
+			res.Exts = res.Exts[:o.Limit]
 		}
 	}
 	if len(res.Files) > o.Limit {

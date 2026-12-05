@@ -23,7 +23,9 @@ type hotspotsJSON struct {
 	// Files is present only with --by-file.
 	Files []hotspots.FileStat `json:"files,omitempty"`
 	// Dirs is present only with --by-dir.
-	Dirs    []hotspots.DirStat `json:"dirs,omitempty"`
+	Dirs []hotspots.DirStat `json:"dirs,omitempty"`
+	// Exts is present only with --by-ext.
+	Exts    []hotspots.ExtStat `json:"exts,omitempty"`
 	Skipped []string           `json:"skipped"`
 }
 
@@ -63,7 +65,7 @@ func findHotspots(ctx context.Context, top, cwd string, o *options, notice func(
 	}
 	git := gitx.New(top)
 	threads := mirrorThreads(ctx, git, o.hooks)
-	hopts := hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, MinChanges: o.MinChanges, Exclude: o.Exclude, Threads: threads, Recent: o.Sort == "recent", DirDepth: o.ByDir}
+	hopts := hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, MinChanges: o.MinChanges, Exclude: o.Exclude, Threads: threads, Recent: o.Sort == "recent", DirDepth: o.ByDir, ByExt: o.ByExt}
 	if !o.NoIgnoreRevs {
 		set, err := ignorerevs.Load(ctx, git, top, o.IgnoreRevsFile)
 		if err != nil {
@@ -87,7 +89,7 @@ func findHotspots(ctx context.Context, top, cwd string, o *options, notice func(
 // printHotspots writes the report in the format the options ask for.
 func printHotspots(out io.Writer, o *options, res hotspots.Result) error {
 	var err error
-	if o.ByFile || o.ByDir > 0 {
+	if o.ByFile || o.ByDir > 0 || o.ByExt {
 		res.Hotspots = nil
 	}
 	if o.JSON {
@@ -104,6 +106,12 @@ func printHotspots(out io.Writer, o *options, res hotspots.Result) error {
 				doc.Dirs = []hotspots.DirStat{}
 			}
 		}
+		if o.ByExt {
+			doc.Exts = res.Exts
+			if doc.Exts == nil {
+				doc.Exts = []hotspots.ExtStat{}
+			}
+		}
 		if doc.Hotspots == nil {
 			doc.Hotspots = []hotspots.Hotspot{}
 		}
@@ -118,6 +126,9 @@ func printHotspots(out io.Writer, o *options, res hotspots.Result) error {
 		return csvHotspots(out, o, res)
 	}
 	if o.Markdown {
+		if o.ByExt {
+			return markdownExtStats(out, res.Exts)
+		}
 		if o.ByDir > 0 {
 			return markdownDirStats(out, res.Dirs)
 		}
@@ -125,6 +136,9 @@ func printHotspots(out io.Writer, o *options, res hotspots.Result) error {
 			return markdownFileStats(out, res.Files)
 		}
 		return markdownHotspots(out, res.Hotspots)
+	}
+	if o.ByExt {
+		return printExtStats(out, res.Exts)
 	}
 	if o.ByDir > 0 {
 		return printDirStats(out, res.Dirs)
@@ -168,6 +182,11 @@ func csvHotspots(out io.Writer, o *options, res hotspots.Result) error {
 	var rows [][]string
 	num := strconv.Itoa
 	switch {
+	case o.ByExt:
+		rows = append(rows, []string{"rewrites", "ext", "files", "lines", "peak"})
+		for _, e := range res.Exts {
+			rows = append(rows, []string{num(e.Rewrites), csvSafe(e.Ext), num(e.Files), num(e.Lines), num(e.Peak)})
+		}
 	case o.ByDir > 0:
 		rows = append(rows, []string{"rewrites", "dir", "files", "lines", "peak"})
 		for _, d := range res.Dirs {
@@ -278,6 +297,39 @@ func markdownDirStats(out io.Writer, dirs []hotspots.DirStat) error {
 	}
 	_, err := io.WriteString(out, b.String())
 	return err
+}
+
+// markdownExtStats prints the extension ranking as a markdown table.
+func markdownExtStats(out io.Writer, exts []hotspots.ExtStat) error {
+	if len(exts) == 0 {
+		_, err := fmt.Fprintln(out, "No line has been rewritten more than once.")
+		return err
+	}
+	var b strings.Builder
+	b.WriteString("| Rewrites | Extension | Files | Lines | Peak |\n| ---: | --- | ---: | ---: | ---: |\n")
+	for _, e := range exts {
+		fmt.Fprintf(&b, "| %d | %s | %d | %d | %d× |\n", e.Rewrites, mdCode(e.Ext), e.Files, e.Lines, e.Peak)
+	}
+	_, err := io.WriteString(out, b.String())
+	return err
+}
+
+// printExtStats lists the most rewritten file extensions, one per line.
+func printExtStats(out io.Writer, exts []hotspots.ExtStat) error {
+	if len(exts) == 0 {
+		_, err := fmt.Fprintln(out, "No line has been rewritten more than once.")
+		return err
+	}
+	width := 0
+	for _, e := range exts {
+		width = max(width, len(e.Ext))
+	}
+	for _, e := range exts {
+		if _, err := fmt.Fprintf(out, "%5d  %-*s  %s, %s, peak %d×\n", e.Rewrites, width, e.Ext, count(e.Files, "file", "files"), count(e.Lines, "line", "lines"), e.Peak); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // printDirStats lists the most rewritten directories, one per line.
