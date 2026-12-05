@@ -48,6 +48,9 @@ type ReplayOptions struct {
 	// (bulk reformatting, mass renames) still move lines around but add no
 	// revision and do not become a line's last-changed time.
 	Ignore func(sha string) bool
+	// Rewrites, when set, is called for every hunk that replaces existing lines (not for pure additions or
+	// deletions) in a commit that counts: sha, the file's path and the number of lines the hunk wrote.
+	Rewrites func(sha, file string, lines int)
 }
 
 // ReplayWith is ReplayStamped with options.
@@ -61,6 +64,7 @@ func ReplayWith(r io.Reader, opt ReplayOptions) (Counts, Stamps, error) {
 	var (
 		weight       = 1
 		commitTime   int64
+		commitSHA    string
 		ignored      bool
 		oldPath      string
 		newPath      string
@@ -91,6 +95,7 @@ func ReplayWith(r io.Reader, opt ReplayOptions) (Counts, Stamps, error) {
 				return nil, nil, fmt.Errorf("malformed commit time in %q: %w", line, err)
 			}
 			commitTime = ts
+			commitSHA = f[0]
 			weight = 1
 			if !since.IsZero() && time.Unix(ts, 0).Before(since) {
 				weight = 0
@@ -140,6 +145,9 @@ func ReplayWith(r io.Reader, opt ReplayOptions) (Counts, Stamps, error) {
 			_, b, c, d, err := parseHunkHeader(line)
 			if err != nil {
 				return nil, nil, err
+			}
+			if opt.Rewrites != nil && weight > 0 && b > 0 && d > 0 {
+				opt.Rewrites(commitSHA, path, d)
 			}
 			counts[path] = applyHunk(counts[path], c, b, d, weight)
 			if ignored {

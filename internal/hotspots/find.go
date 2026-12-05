@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -39,6 +40,8 @@ type Options struct {
 	DirDepth int
 	// ByExt also totals the file ranking per file extension (Result.Exts).
 	ByExt bool
+	// ByCommit also ranks the commits that rewrote the most lines (Result.Commits).
+	ByCommit bool
 }
 
 // Hotspot is a run of adjacent lines that share a revision count.
@@ -181,6 +184,72 @@ func GroupByExt(files []FileStat) []ExtStat {
 	return out
 }
 
+// CommitStat summarises how much existing code one commit rewrote.
+type CommitStat struct {
+	// SHA is the full commit hash.
+	SHA string `json:"sha"`
+	// Date is the UTC commit date (YYYY-MM-DD), empty when unknown.
+	Date string `json:"date,omitempty"`
+	// Subject is the first line of the commit message.
+	Subject string `json:"subject,omitempty"`
+	// Lines is how many lines the commit wrote in place of existing lines; Files is how many files that touched.
+	Lines int `json:"lines"`
+	Files int `json:"files"`
+}
+
+// rankCommits orders commit tallies by lines rewritten, then files, then hash.
+func rankCommits(lines map[string]int, files map[string]map[string]struct{}) []CommitStat {
+	out := make([]CommitStat, 0, len(lines))
+	for sha, n := range lines {
+		out = append(out, CommitStat{SHA: sha, Lines: n, Files: len(files[sha])})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Lines != b.Lines {
+			return a.Lines > b.Lines
+		}
+		if a.Files != b.Files {
+			return a.Files > b.Files
+		}
+		return a.SHA < b.SHA
+	})
+	return out
+}
+
+// describeCommits fills Date and Subject of the given commits from one `git log --no-walk` call.
+func describeCommits(ctx context.Context, git *gitx.Client, cs []CommitStat) error {
+	if len(cs) == 0 {
+		return nil
+	}
+	args := []string{"log", "--no-walk=unsorted", "--format=%H%x00%ct%x00%s"}
+	for _, c := range cs {
+		args = append(args, c.SHA)
+	}
+	out, err := git.Run(ctx, args...)
+	if err != nil {
+		return err
+	}
+	bySHA := map[string]int{}
+	for i, c := range cs {
+		bySHA[c.SHA] = i
+	}
+	for _, line := range strings.Split(out, "\n") {
+		parts := strings.SplitN(line, "\x00", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		i, ok := bySHA[parts[0]]
+		if !ok {
+			continue
+		}
+		if ts, err := strconv.ParseInt(parts[1], 10, 64); err == nil {
+			cs[i].Date = formatDay(ts)
+		}
+		cs[i].Subject = parts[2]
+	}
+	return nil
+}
+
 // Thread is a review thread anchored on lines Start to End (1-based, inclusive) of File.
 type Thread struct {
 	File       string
@@ -213,6 +282,8 @@ type Result struct {
 	Dirs []DirStat
 	// Exts ranks file extensions by total rewrites when Options.ByExt is set, limited like Hotspots.
 	Exts []ExtStat
+	// Commits ranks commits by the lines they rewrote when Options.ByCommit is set, limited like Hotspots.
+	Commits []CommitStat
 	// Skipped lists files whose replayed line count disagreed with HEAD
 	// (unusual encodings or line endings) and so could not be trusted.
 	Skipped []string
@@ -245,7 +316,19 @@ func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	counts, stamps, err := ReplayWith(strings.NewReader(out), ReplayOptions{Since: o.Since, Ignore: o.Ignore})
+	ropts := ReplayOptions{Since: o.Since, Ignore: o.Ignore}
+	commitLines := map[string]int{}
+	commitFiles := map[string]map[string]struct{}{}
+	if o.ByCommit {
+		ropts.Rewrites = func(sha, file string, n int) {
+			commitLines[sha] += n
+			if commitFiles[sha] == nil {
+				commitFiles[sha] = map[string]struct{}{}
+			}
+			commitFiles[sha][file] = struct{}{}
+		}
+	}
+	counts, stamps, err := ReplayWith(strings.NewReader(out), ropts)
 	if err != nil {
 		return Result{}, err
 	}
@@ -300,6 +383,15 @@ func Find(ctx context.Context, git *gitx.Client, o Options) (Result, error) {
 		res.Exts = GroupByExt(res.Files)
 		if len(res.Exts) > o.Limit {
 			res.Exts = res.Exts[:o.Limit]
+		}
+	}
+	if o.ByCommit {
+		res.Commits = rankCommits(commitLines, commitFiles)
+		if len(res.Commits) > o.Limit {
+			res.Commits = res.Commits[:o.Limit]
+		}
+		if err := describeCommits(ctx, git, res.Commits); err != nil {
+			return Result{}, err
 		}
 	}
 	if len(res.Files) > o.Limit {

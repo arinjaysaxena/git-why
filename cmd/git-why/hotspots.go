@@ -26,8 +26,10 @@ type hotspotsJSON struct {
 	// Dirs is present only with --by-dir.
 	Dirs []hotspots.DirStat `json:"dirs,omitempty"`
 	// Exts is present only with --by-ext.
-	Exts    []hotspots.ExtStat `json:"exts,omitempty"`
-	Skipped []string           `json:"skipped"`
+	Exts []hotspots.ExtStat `json:"exts,omitempty"`
+	// Commits is present only with --by-commit.
+	Commits []hotspots.CommitStat `json:"commits,omitempty"`
+	Skipped []string              `json:"skipped"`
 }
 
 // runHotspots lists the lines of the repository that were rewritten most often.
@@ -75,7 +77,7 @@ func findHotspots(ctx context.Context, top, cwd string, o *options, notice func(
 	}
 	git := gitx.New(top)
 	threads := mirrorThreads(ctx, git, o.hooks)
-	hopts := hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, MinChanges: o.MinChanges, Exclude: o.Exclude, Threads: threads, Recent: o.Sort == "recent", DirDepth: o.ByDir, ByExt: o.ByExt}
+	hopts := hotspots.Options{Paths: paths, Since: o.SinceTime, Limit: o.Limit, MinChanges: o.MinChanges, Exclude: o.Exclude, Threads: threads, Recent: o.Sort == "recent", DirDepth: o.ByDir, ByExt: o.ByExt, ByCommit: o.ByCommit}
 	if !o.NoIgnoreRevs {
 		set, err := ignorerevs.Load(ctx, git, top, o.IgnoreRevsFile)
 		if err != nil {
@@ -99,7 +101,7 @@ func findHotspots(ctx context.Context, top, cwd string, o *options, notice func(
 // printHotspots writes the report in the format the options ask for.
 func printHotspots(out io.Writer, o *options, res hotspots.Result) error {
 	var err error
-	if o.ByFile || o.ByDir > 0 || o.ByExt {
+	if o.ByFile || o.ByDir > 0 || o.ByExt || o.ByCommit {
 		res.Hotspots = nil
 	}
 	if o.JSON {
@@ -122,6 +124,12 @@ func printHotspots(out io.Writer, o *options, res hotspots.Result) error {
 				doc.Exts = []hotspots.ExtStat{}
 			}
 		}
+		if o.ByCommit {
+			doc.Commits = res.Commits
+			if doc.Commits == nil {
+				doc.Commits = []hotspots.CommitStat{}
+			}
+		}
 		if doc.Hotspots == nil {
 			doc.Hotspots = []hotspots.Hotspot{}
 		}
@@ -136,6 +144,9 @@ func printHotspots(out io.Writer, o *options, res hotspots.Result) error {
 		return csvHotspots(out, o, res)
 	}
 	if o.Markdown {
+		if o.ByCommit {
+			return markdownCommitStats(out, res.Commits)
+		}
 		if o.ByExt {
 			return markdownExtStats(out, res.Exts)
 		}
@@ -146,6 +157,9 @@ func printHotspots(out io.Writer, o *options, res hotspots.Result) error {
 			return markdownFileStats(out, res.Files)
 		}
 		return markdownHotspots(out, res.Hotspots)
+	}
+	if o.ByCommit {
+		return printCommitStats(out, res.Commits)
 	}
 	if o.ByExt {
 		return printExtStats(out, res.Exts)
@@ -192,6 +206,11 @@ func csvHotspots(out io.Writer, o *options, res hotspots.Result) error {
 	var rows [][]string
 	num := strconv.Itoa
 	switch {
+	case o.ByCommit:
+		rows = append(rows, []string{"lines", "files", "date", "sha", "subject"})
+		for _, c := range res.Commits {
+			rows = append(rows, []string{num(c.Lines), num(c.Files), c.Date, c.SHA, csvSafe(c.Subject)})
+		}
 	case o.ByExt:
 		rows = append(rows, []string{"rewrites", "ext", "files", "lines", "peak"})
 		for _, e := range res.Exts {
@@ -319,6 +338,59 @@ func markdownExtStats(out io.Writer, exts []hotspots.ExtStat) error {
 	b.WriteString("| Rewrites | Extension | Files | Lines | Peak |\n| ---: | --- | ---: | ---: | ---: |\n")
 	for _, e := range exts {
 		fmt.Fprintf(&b, "| %d | %s | %d | %d | %d× |\n", e.Rewrites, mdCode(e.Ext), e.Files, e.Lines, e.Peak)
+	}
+	_, err := io.WriteString(out, b.String())
+	return err
+}
+
+// shortSHA abbreviates a commit hash for display.
+func shortSHA(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
+}
+
+// clip shortens s to at most n runes, ending with an ellipsis when it was cut.
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}
+
+// printCommitStats lists the commits that rewrote the most lines, one per line.
+func printCommitStats(out io.Writer, commits []hotspots.CommitStat) error {
+	if len(commits) == 0 {
+		_, err := fmt.Fprintln(out, "No commit has rewritten existing lines.")
+		return err
+	}
+	for _, c := range commits {
+		day := c.Date
+		if day == "" {
+			day = "----------"
+		}
+		if _, err := fmt.Fprintf(out, "%6d  %s  %s  %s  (%s)\n", c.Lines, day, shortSHA(c.SHA), clip(c.Subject, 72), count(c.Files, "file", "files")); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// markdownCommitStats prints the commit ranking as a markdown table.
+func markdownCommitStats(out io.Writer, commits []hotspots.CommitStat) error {
+	if len(commits) == 0 {
+		_, err := fmt.Fprintln(out, "No commit has rewritten existing lines.")
+		return err
+	}
+	var b strings.Builder
+	b.WriteString("| Lines rewritten | Files | Date | Commit | Subject |\n| ---: | ---: | --- | --- | --- |\n")
+	for _, c := range commits {
+		day := c.Date
+		if day == "" {
+			day = "–"
+		}
+		fmt.Fprintf(&b, "| %d | %d | %s | %s | %s |\n", c.Lines, c.Files, day, mdCode(shortSHA(c.SHA)), strings.NewReplacer("|", `\|`, "\n", " ").Replace(clip(c.Subject, 72)))
 	}
 	_, err := io.WriteString(out, b.String())
 	return err

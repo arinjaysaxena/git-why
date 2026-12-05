@@ -634,3 +634,87 @@ func TestHotspotsBothGatesReportTogether(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func commitRepo(t *testing.T) *testrepo.Repo {
+	t.Helper()
+	r := testrepo.New(t)
+	r.Write("a.txt", "one\ntwo\nthree\n").Commit("add a")
+	r.Write("b.txt", "x\ny\n").Commit("add b")
+	r.Write("a.txt", "ONE\nTWO\nthree\n").Write("b.txt", "X\ny\n").Commit("reformat | everything")
+	r.Write("a.txt", "ONE\nTWO\nTHREE\n").Commit("=shout three")
+	return r
+}
+
+func TestHotspotsByCommitPlain(t *testing.T) {
+	r := commitRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, ByCommit: true, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("output:\n%s", out)
+	}
+	if !strings.Contains(lines[0], "3") || !strings.Contains(lines[0], "reformat | everything") || !strings.Contains(lines[0], "2 files") || !strings.Contains(lines[0], "2024-01-04") {
+		t.Errorf("first line: %q", lines[0])
+	}
+	if !strings.Contains(lines[1], "=shout three") || !strings.Contains(lines[1], "1 file)") {
+		t.Errorf("second line: %q", lines[1])
+	}
+}
+
+func TestHotspotsByCommitJSONMarkdownCSV(t *testing.T) {
+	r := commitRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, ByCommit: true, Limit: 10, JSON: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc hotspotsJSON
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if len(doc.Commits) != 2 || doc.Commits[0].Lines != 3 || len(doc.Commits[0].SHA) != 40 || len(doc.Hotspots) != 0 {
+		t.Fatalf("doc = %+v", doc)
+	}
+
+	out, _, err = runIn(t, r.Dir(), options{Hotspots: true, ByCommit: true, Limit: 10, Markdown: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out, "| Lines rewritten |") || !strings.Contains(out, `reformat \| everything`) {
+		t.Errorf("markdown:\n%s", out)
+	}
+
+	out, _, err = runIn(t, r.Dir(), options{Hotspots: true, ByCommit: true, Limit: 10, CSV: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := csv.NewReader(strings.NewReader(out)).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 || rows[0][0] != "lines" || rows[1][0] != "3" || rows[2][4] != "'=shout three" {
+		t.Errorf("rows = %q", rows)
+	}
+}
+
+func TestHotspotsByCommitEmptyAndConflicts(t *testing.T) {
+	r := testrepo.New(t)
+	r.Write("a.txt", "one\n").Commit("only")
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, ByCommit: true, Limit: 10})
+	if err != nil || !strings.Contains(out, "No commit has rewritten") {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+	for _, o := range []options{
+		{Hotspots: true, ByCommit: true, ByFile: true},
+		{Hotspots: true, ByCommit: true, ByExt: true},
+		{Hotspots: true, ByCommit: true, ByDir: 1},
+		{Hotspots: true, ByCommit: true, Sort: "recent"},
+		{ByCommit: true, Targets: []string{"a.txt:1"}},
+	} {
+		o.Limit = 10
+		if err := o.validate(); err == nil {
+			t.Errorf("%+v: expected a usage error", o)
+		}
+	}
+}
