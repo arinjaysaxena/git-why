@@ -718,3 +718,55 @@ func TestHotspotsByCommitEmptyAndConflicts(t *testing.T) {
 		}
 	}
 }
+
+func TestHotspotsByCommitIgnoreRevsFormat(t *testing.T) {
+	r := commitRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, ByCommit: true, IgnoreRevs: true, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("output:\n%s", out)
+	}
+	if lines[0] != "# 2024-01-04 reformat | everything (3 lines in 2 files)" || len(lines[1]) != 40 {
+		t.Errorf("first entry: %q / %q", lines[0], lines[1])
+	}
+	if !strings.HasPrefix(lines[2], "# 2024-01-05 =shout three (1 line in 1 file)") || len(lines[3]) != 40 {
+		t.Errorf("second entry: %q / %q", lines[2], lines[3])
+	}
+	// The output must be accepted by the loader that reads blame.ignoreRevsFile.
+	path := filepath.Join(t.TempDir(), "ignore")
+	if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runIn(t, r.Dir(), options{Hotspots: true, Limit: 10, IgnoreRevsFile: path}); err != nil {
+		t.Fatalf("round trip through --ignore-revs-file: %v", err)
+	}
+}
+
+func TestHotspotsMinLines(t *testing.T) {
+	r := commitRepo(t)
+	out, _, err := runIn(t, r.Dir(), options{Hotspots: true, ByCommit: true, MinLines: 2, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(strings.TrimSpace(out), "\n") != 0 || !strings.Contains(out, "reformat") {
+		t.Fatalf("output:\n%s", out)
+	}
+	out, _, err = runIn(t, r.Dir(), options{Hotspots: true, ByCommit: true, IgnoreRevs: true, MinLines: 99, Limit: 10})
+	if err != nil || !strings.HasPrefix(out, "# No commit") {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+	for _, o := range []options{
+		{Hotspots: true, IgnoreRevs: true},
+		{Hotspots: true, MinLines: 3},
+		{Hotspots: true, ByCommit: true, MinLines: -1},
+		{Hotspots: true, ByCommit: true, IgnoreRevs: true, JSON: true},
+	} {
+		o.Limit = 10
+		if err := o.validate(); err == nil {
+			t.Errorf("%+v: expected a usage error", o)
+		}
+	}
+}

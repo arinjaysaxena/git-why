@@ -72,6 +72,10 @@ type options struct {
 	ByExt bool
 	// ByCommit makes --hotspots rank the commits that rewrote the most existing lines.
 	ByCommit bool
+	// IgnoreRevs, with --by-commit, prints the ranking in ignore-revs file format instead of a table.
+	IgnoreRevs bool
+	// MinLines, with --by-commit, leaves out commits that rewrote fewer lines than this.
+	MinLines int
 	// FailAbove, above zero, makes --hotspots exit with status 1 when a line was rewritten more often than this.
 	FailAbove int
 	// FailFileAbove, above zero, makes --hotspots exit with status 1 when a file's total rewrites exceed this.
@@ -148,8 +152,8 @@ func (o *options) validate() error {
 	if o.Sort != "" && o.Sort != "changes" && o.Sort != "recent" {
 		return usagef("--sort must be changes or recent, got %q", o.Sort)
 	}
-	if !o.Hotspots && (o.Sort == "recent" || o.ByFile || o.ByDir != 0 || o.ByExt || o.ByCommit || o.FailAbove != 0 || o.FailFileAbove != 0 || o.MinChanges > 2 || len(o.Exclude) > 0) {
-		return usagef("--by-file, --by-dir, --by-ext, --by-commit, --fail-above, --fail-file-above, --min-changes, --sort and --exclude only apply to --hotspots")
+	if !o.Hotspots && (o.Sort == "recent" || o.ByFile || o.ByDir != 0 || o.ByExt || o.ByCommit || o.IgnoreRevs || o.MinLines != 0 || o.FailAbove != 0 || o.FailFileAbove != 0 || o.MinChanges > 2 || len(o.Exclude) > 0) {
+		return usagef("--by-file, --by-dir, --by-ext, --by-commit, --ignore-revs, --min-lines, --fail-above, --fail-file-above, --min-changes, --sort and --exclude only apply to --hotspots")
 	}
 	if o.Hotspots {
 		switch {
@@ -163,6 +167,12 @@ func (o *options) validate() error {
 			return usagef("--by-dir must be at least 1, got %d", o.ByDir)
 		case o.ByCommit && (o.ByFile || o.ByDir > 0 || o.ByExt):
 			return usagef("--by-commit ranks commits; it cannot be combined with --by-file, --by-dir or --by-ext")
+		case (o.IgnoreRevs || o.MinLines != 0) && !o.ByCommit:
+			return usagef("--ignore-revs and --min-lines refine --by-commit; add --by-commit")
+		case o.MinLines < 0:
+			return usagef("--min-lines must be at least 1, got %d", o.MinLines)
+		case o.IgnoreRevs && (o.JSON || o.Markdown || o.CSV):
+			return usagef("--ignore-revs prints a file in ignore-revs format and cannot be combined with --json, --markdown or --csv")
 		case o.ByCommit && o.Sort == "recent":
 			return usagef("--sort recent orders lines; --by-commit ranks commits by the lines they rewrote")
 		case o.ByExt && (o.ByFile || o.ByDir > 0):
@@ -320,6 +330,8 @@ func newRootCmd(stdout, stderr io.Writer, analyze analyzeFunc) *cobra.Command {
 	f.IntVar(&o.ByDir, "by-dir", 0, "with --hotspots, rank directories (cut to N path segments) by total rewrites, e.g. --by-dir 2")
 	f.BoolVar(&o.ByExt, "by-ext", false, "with --hotspots, rank file extensions (.go, .ts, ...) by total rewrites")
 	f.BoolVar(&o.ByCommit, "by-commit", false, "with --hotspots, rank the commits that rewrote the most existing lines (candidates for an ignore-revs file)")
+	f.BoolVar(&o.IgnoreRevs, "ignore-revs", false, "with --by-commit, print the commits in ignore-revs file format, ready to append to .git-blame-ignore-revs")
+	f.IntVar(&o.MinLines, "min-lines", 0, "with --by-commit, leave out commits that rewrote fewer than N lines")
 	f.IntVar(&o.FailAbove, "fail-above", 0, "with --hotspots, exit with status 1 (after printing) when any line was rewritten more than N times, e.g. in CI")
 	f.IntVar(&o.FailFileAbove, "fail-file-above", 0, "with --hotspots, exit with status 1 (after printing) when any file's total rewrites exceed N, e.g. in CI")
 	f.BoolVar(&o.TUI, "tui", false, "browse the evidence graph interactively (commits, pull requests, issues, review comments)")

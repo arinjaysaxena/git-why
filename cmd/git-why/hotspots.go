@@ -104,6 +104,18 @@ func printHotspots(out io.Writer, o *options, res hotspots.Result) error {
 	if o.ByFile || o.ByDir > 0 || o.ByExt || o.ByCommit {
 		res.Hotspots = nil
 	}
+	if o.MinLines > 0 {
+		kept := res.Commits[:0:0]
+		for _, c := range res.Commits {
+			if c.Lines >= o.MinLines {
+				kept = append(kept, c)
+			}
+		}
+		res.Commits = kept
+	}
+	if o.IgnoreRevs {
+		return writeIgnoreRevs(out, res.Commits)
+	}
 	if o.JSON {
 		doc := hotspotsJSON{SchemaVersion: 1, Hotspots: res.Hotspots, Skipped: res.Skipped}
 		if o.ByFile {
@@ -357,6 +369,25 @@ func clip(s string, n int) string {
 		return string(r[:n-1]) + "…"
 	}
 	return s
+}
+
+// writeIgnoreRevs prints the commits as a file for blame.ignoreRevsFile: one full hash per line, each
+// preceded by a comment naming the commit, so the output can be appended to .git-blame-ignore-revs.
+func writeIgnoreRevs(out io.Writer, commits []hotspots.CommitStat) error {
+	if len(commits) == 0 {
+		_, err := fmt.Fprintln(out, "# No commit rewrote enough existing lines.")
+		return err
+	}
+	var b strings.Builder
+	for _, c := range commits {
+		day := c.Date
+		if day == "" {
+			day = "unknown date"
+		}
+		fmt.Fprintf(&b, "# %s %s (%s in %s)\n%s\n", day, strings.NewReplacer("\r", " ", "\n", " ").Replace(c.Subject), count(c.Lines, "line", "lines"), count(c.Files, "file", "files"), c.SHA)
+	}
+	_, err := io.WriteString(out, b.String())
+	return err
 }
 
 // printCommitStats lists the commits that rewrote the most lines, one per line.
